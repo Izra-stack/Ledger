@@ -1,0 +1,176 @@
+.transaction-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 655fr) minmax(0, 404fr);
+  align-items: start;
+  gap: 24px;
+}
+
+.transaction-ledger,
+.transaction-details {
+  min-width: 0;
+  padding: 22px 24px 28px;
+  border-radius: 18px;
+}
+
+.transaction-ledger {
+  min-height: 799px;
+  background: var(--paper);
+}
+
+.transaction-details {
+  min-height: 411px;
+  background: rgb(250 252 247 / 20%);
+  backdrop-filter: blur(18px);
+}
+
+.transaction-columns h2 {
+  font-size: 21px;
+  line-height: 27px;
+}
+
+.transaction-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 45px;
+  margin: 13px 0 19px;
+  padding: 0 12px;
+  border: 1px solid var(--ink);
+  border-radius: 8px;
+}
+
+.transaction-search:focus-within {
+  outline: 2px solid var(--green);
+}
+.transaction-search input {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 14px;
+}
+.transaction-search input:focus-visible {
+  outline: 0;
+}
+.transaction-search input::placeholder {
+  color: #728574;
+}
+
+.transaction-table-wrap {
+  overflow-x: auto;
+}
+.transaction-table {
+  width: 100%;
+  min-width: 435px;
+  table-layout: fixed;
+  border-spacing: 0;
+  text-align: left;
+}
+.transaction-table :is(th, td) {
+  padding: 0 6px 0 14px;
+}
+.transaction-table thead th {
+  height: 38px;
+  background: #e8f0e1;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.transaction-table thead th:first-child {
+  width: 16.6%;
+  border-radius: 6px 0 0 6px;
+}
+.transaction-table thead th:nth-child(2) {
+  width: 26.7%;
+}
+.transaction-table thead th:nth-child(3) {
+  width: 17%;
+}
+.transaction-table thead th:nth-child(4) {
+  width: 20.1%;
+}
+.transaction-table thead th:last-child {
+  border-radius: 0 6px 6px 0;
+}
+.transaction-table tbody :is(th, td) {
+  height: 62px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 14px;
+}
+.transaction-table tbody tr:first-child :is(th, td) {
+  height: 56px;
+}
+.transaction-table tbody tr {
+  cursor: pointer;
+}
+.transaction-table tbody tr:is(:hover, :focus-within) {
+  background: #edf3e8;
+}
+.transaction-table button {
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-weight: 600;
+}
+.transaction-columns .transaction-empty {
+  margin-top: 16px;
+  color: var(--muted);
+}
+
+.transaction-details h3 {
+  margin: 19px 0 2px;
+  font-size: 24px;
+  line-height: 31px;
+}
+.transaction-details .transaction-meta {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 18px;
+}
+.transaction-breakdown {
+  display: grid;
+  gap: 19px;
+  margin: 13px 0 0;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.transaction-breakdown dt {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 17px;
+}
+.transaction-breakdown dd {
+  margin: 5px 0 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 21px;
+}
+
+@media (max-width: 1050px) {
+  .transaction-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .transaction-ledger,
+  .transaction-details {
+    min-height: 0;
+  }
+}
+
+@media (max-width: 650px) {
+  .transaction-columns {
+    gap: 16px;
+  }
+  .transaction-ledger,
+  .transaction-details {
+    padding: 16px 12px;
+  }
+  .transaction-table :is(th, td) {
+    padding-inline: 8px;
+  }
+}

@@ -1,0 +1,18 @@
+<svg width="249" height="40" viewBox="0 0 249 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g clip-path="url(#clip0_1562_17181)">
+<rect width="249" height="40" rx="10" fill="#1D4329"/>
+<g opacity="0.4" filter="url(#filter0_f_1562_17181)">
+<path d="M261.5 41.5001C268.7 31.9001 243 -7.00024 243 -7.00024C243 -7.00024 266.9 -12.1001 300.5 1.49991C342.5 18.4999 297.287 38.1849 291.787 57.6849C287.387 73.2849 95.8331 83.1666 16.4998 82.4999C13.3332 75.4999 -16.4021 51.8999 -12.0021 43.4999C-6.50211 32.9999 252.5 53.5001 261.5 41.5001Z" fill="white"/>
+</g>
+</g>
+<defs>
+<filter id="filter0_f_1562_17181" x="-57.4453" y="-52.937" width="420.645" height="180.469" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feBlend mode="normal" in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
+<feGaussianBlur stdDeviation="22.5" result="effect1_foregroundBlur_1562_17181"/>
+</filter>
+<clipPath id="clip0_1562_17181">
+<rect width="249" height="40" rx="10" fill="white"/>
+</clipPath>
+</defs>
+</svg>

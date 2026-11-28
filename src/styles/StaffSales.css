@@ -1,0 +1,69 @@
+.pos-page .transaction-columns { grid-template-columns: minmax(0, 604fr) minmax(0, 461fr); gap: 12px; }
+.pos-page :is(.transaction-ledger, .transaction-details) { padding-inline: 22px; }
+.pos-page h2 { font-size: 20px; }
+.pos-table { min-width: 410px; }
+.pos-table thead th:first-child { width: 32%; }
+.pos-table thead th:nth-child(2) { width: 19%; }
+.pos-table thead th:nth-child(3) { width: 24%; }
+.pos-table thead th:last-child { width: auto; }
+.pos-table tbody tr { cursor: default; }
+.pos-table tbody tr:hover { background: transparent; }
+.pos-table tbody th { color: var(--ink); font-weight: 600; }
+.pos-page .pos-table button, .pos-cart button, .pos-dialog footer button {
+  min-height: 34px; padding: 6px 12px; border: 0; border-radius: 8px;
+  background: #e8f0e1; color: var(--green); font-size: 14px; font-weight: 600;
+}
+.pos-page .pos-primary { background: var(--green); color: white; }
+.pos-page button:disabled { opacity: .55; cursor: default; }
+.pos-cart { min-height: 0; padding-bottom: 22px; }
+.pos-customer, .pos-total { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pos-customer { margin: 16px 0 0; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
+.pos-cart ul { list-style: none; padding: 0; margin: 0; }
+.pos-cart li { border-bottom: 1px solid var(--line); padding: 18px 0; }
+.pos-cart p { font-size: 14px; margin-top: 4px; }
+.pos-line-actions { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
+.pos-total { margin: 18px 0; }
+.pos-total strong:last-child { font-size: 23px; }
+.pos-page .pos-empty { margin-top: 16px; color: var(--muted); font-size: 14px; }
+.pos-dialog {
+  position: fixed; inset: 0; margin: auto; width: min(566px, calc(100% - 32px));
+  max-height: calc(100dvh - 24px); overflow: hidden auto; scrollbar-width: none;
+  padding: 28px; border: 0; border-radius: 18px; background: var(--paper); color: var(--ink);
+}
+.pos-dialog::backdrop { background: rgb(18 36 24 / 44%); }
+.owner-main .pos-dialog h2 { font-size: 26px; line-height: 34px; font-weight: 700; padding-right: 40px; }
+.pos-dialog h2:focus { outline: none; }
+.pos-close { position: absolute; top: 25px; right: 25px; padding: 0; border: 0; background: transparent; }
+.pos-close img { display: block; }
+.pos-dialog .pos-subtitle { margin: 16px 0; color: var(--muted); font-size: 14px; }
+.pos-dialog form label { display: grid; gap: 6px; margin: 12px 0 8px; font-size: 14px; font-weight: 600; }
+.pos-dialog form input { height: 43px; padding: 0 12px; border: 1px solid #8dab82; border-radius: 8px; background: var(--paper); color: var(--ink); font-weight: 400; }
+.pos-dialog footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 17px; }
+.pos-dialog footer button { min-height: 40px; padding-inline: 16px; }
+.pos-summary { display: grid; gap: 9px; margin: 8px 0; }
+.pos-summary div {
+  display: grid; grid-template-columns: 36% minmax(0, 1fr); gap: 8px;
+  padding: 9px 11px; border-radius: 7px; background: #e8f0e1; font-size: 14px;
+}
+.pos-summary dt, .pos-dialog .pos-help { color: var(--muted); }
+.pos-summary dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.pos-dialog .pos-help { margin-top: 14px; font-size: 13px; }
+.pos-farmer-list { max-height: 180px; overflow: auto; scrollbar-width: thin; margin: 0; padding: 0; list-style: none; }
+.pos-farmer-list button {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; width: 100%;
+  padding: 9px 11px; border: 1px solid transparent; border-radius: 7px; background: #e8f0e1; color: var(--ink); text-align: left;
+}
+.pos-farmer-list li + li { margin-top: 5px; }
+.pos-farmer-list button[aria-pressed=true] { border-color: var(--green); font-weight: 600; }
+.staff-quick-action[href] { text-decoration: none; color: inherit; }
+@media (max-width: 1050px) { .pos-page .transaction-columns { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 520px) { .pos-dialog { padding: 18px; } .pos-close { top: 16px; right: 14px; } }
+@media print {
+  body:has(.pos-print-receipt) * { visibility: hidden; }
+  body:has(.pos-print-receipt) { background: white; }
+  .pos-dialog:has(.pos-print-receipt) {
+    position: absolute; inset: 0 auto auto 0; margin: 0; width: 100%; max-height: none; overflow: visible; background: white;
+  }
+  .pos-dialog:has(.pos-print-receipt)::backdrop { display: none; }
+  .pos-dialog:has(.pos-print-receipt) :is(h2, .pos-subtitle, .pos-print-receipt, .pos-print-receipt *) { visibility: visible; }
+}

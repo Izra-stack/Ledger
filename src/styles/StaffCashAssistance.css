@@ -1,0 +1,20 @@
+.cash-assistance .transaction-columns { grid-template-columns: minmax(0, 65fr) minmax(0, 35fr); gap: 12px; }
+.cash-assistance .owner-heading { gap: 12px; }
+.assistance-table { min-width: 0; }
+.assistance-table thead th:first-child, .assistance-table thead th:nth-child(2) { width: 33%; }
+.assistance-table thead th:last-child { width: auto; }
+.assistance-table :is(th, td) { overflow-wrap: anywhere; }
+.assistance-table button { text-align: left; }
+.assistance-table small { display: block; color: var(--muted); font-weight: 400; }
+.assistance-details { min-height: 250px; }
+.assistance-details .transaction-breakdown { border: 0; padding-top: 4px; }
+.cash-assistance .pos-dialog select {
+  height: 43px; width: 100%; min-width: 0; padding: 0 12px; border: 1px solid #8dab82;
+  border-radius: 8px; background: var(--paper); color: var(--ink); font: inherit; font-weight: 400;
+}
+.cash-assistance .pos-primary { background: var(--green); color: white; }
+@media (max-width: 1050px) {
+  .cash-assistance .transaction-columns { grid-template-columns: minmax(0, 1fr); }
+  .assistance-details { min-height: 0; }
+}
+@media (max-width: 650px) { .cash-assistance .owner-heading { flex-wrap: wrap; } }

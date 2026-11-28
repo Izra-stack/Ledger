@@ -1,0 +1,249 @@
+.threshold-dialog {
+  width: min(560px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 26px 27px 30px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.threshold-dialog::backdrop {
+  background: rgb(18 36 24 / 44%);
+}
+.threshold-dialog h2 {
+  margin-right: 32px;
+  font-size: 27px;
+  font-weight: 700;
+  line-height: 35px;
+}
+.threshold-dialog h2:focus {
+  outline: none;
+}
+.threshold-dialog .threshold-description {
+  margin-top: 7px;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.threshold-close {
+  position: absolute;
+  top: 23px;
+  right: 27px;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  padding: 0;
+  background: transparent;
+}
+
+.threshold-close img {
+  display: block;
+}
+
+.threshold-dialog .threshold-search {
+  margin: 16px 0;
+  border-color: #8dab82;
+  background: white;
+}
+
+.threshold-search input::placeholder {
+  color: var(--muted);
+}
+.threshold-products {
+  max-height: 164px;
+  overflow: auto;
+}
+.threshold-products table {
+  width: 100%;
+  table-layout: fixed;
+  border-spacing: 0;
+  text-align: left;
+}
+.threshold-products thead {
+  position: sticky;
+  top: 0;
+}
+.threshold-products th,
+.threshold-products td {
+  padding: 0 12px;
+}
+.threshold-products thead th {
+  height: 34px;
+  background: #e8f0e1;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.threshold-products thead th:first-child {
+  width: 49.2%;
+  border-radius: 6px 0 0 6px;
+}
+.threshold-products thead th:nth-child(2) {
+  width: 22%;
+}
+.threshold-products thead th:last-child {
+  width: 38px;
+  border-radius: 0 6px 6px 0;
+}
+.threshold-products tbody :is(th, td) {
+  height: 43px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.threshold-products td {
+  color: var(--muted);
+}
+.threshold-products tbody tr {
+  cursor: pointer;
+}
+.threshold-products tbody tr:is(:hover, :focus-within) {
+  background: #edf3e8;
+}
+.threshold-products button {
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  font-weight: 600;
+}
+.threshold-dialog .threshold-empty {
+  padding: 12px;
+  font-size: 14px;
+}
+
+.threshold-label {
+  display: block;
+  margin: 21px 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.threshold-input {
+  display: flex;
+  align-items: center;
+  min-height: 46px;
+  padding: 0 8%;
+  padding-left: 12px;
+  border: 1px solid #8dab82;
+  border-radius: 8px;
+  background: white;
+}
+.threshold-input:focus-within {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+.threshold-input input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 8px 8px 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 600;
+}
+.threshold-input input:focus-visible {
+  outline: none;
+}
+.threshold-input span,
+.threshold-dialog .threshold-current,
+.threshold-dialog .threshold-note {
+  color: var(--muted);
+  font-size: 14px;
+}
+.threshold-dialog .threshold-current {
+  margin-top: 15px;
+}
+
+.threshold-summary {
+  margin: 16px 0 17px;
+  padding: 0 14px;
+  border-radius: 9px;
+  background: #e8f0e1;
+}
+.threshold-summary div {
+  min-height: 41px;
+  display: grid;
+  grid-template-columns: 58% 42%;
+  align-items: center;
+}
+.threshold-summary div + div {
+  border-top: 1px solid var(--line);
+}
+.threshold-summary dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+.threshold-summary dd {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.threshold-dialog footer {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.threshold-dialog--choose footer {
+  margin-top: 20px;
+}
+.threshold-dialog--choose {
+  padding-bottom: 16px;
+}
+.threshold-dialog--edit footer {
+  margin: 60px 9px 3px 0;
+}
+.threshold-dialog--confirm footer {
+  margin: 27px 9px 0 0;
+}
+.threshold-dialog footer button {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 10px;
+  background: #e8f0e1;
+  color: var(--green);
+  font-size: 14px;
+  font-weight: 600;
+}
+.threshold-dialog footer .threshold-primary {
+  background: var(--green);
+  color: white;
+}
+
+@media (max-width: 540px) {
+  .threshold-dialog {
+    padding-inline: 16px;
+  }
+  .threshold-close {
+    right: 14px;
+  }
+  .threshold-dialog h2 {
+    font-size: 22px;
+    line-height: 1.2;
+  }
+  .threshold-products th,
+  .threshold-products td {
+    padding-inline: 6px;
+  }
+  .threshold-products thead th:first-child {
+    width: 39%;
+  }
+  .threshold-products thead th:last-child {
+    width: 20px;
+  }
+  .threshold-products tbody :is(th, td) {
+    font-size: 13px;
+  }
+  .threshold-dialog--edit footer {
+    margin-top: 35px;
+  }
+}

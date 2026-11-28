@@ -1,0 +1,46 @@
+.date-filter-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  margin: 13px 0 19px;
+}
+.date-filter-toolbar .transaction-search {
+  margin: 0;
+}
+.date-filter {
+  display: flex;
+  align-items: center;
+  min-height: 45px;
+  padding: 0 10px;
+  border: 1px solid var(--green);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--green);
+}
+.date-filter input {
+  min-width: 0;
+  padding: 6px 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 14px;
+}
+.date-filter button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+}
+@media (max-width: 520px) {
+  .date-filter-toolbar {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .date-filter {
+    justify-self: end;
+  }
+}

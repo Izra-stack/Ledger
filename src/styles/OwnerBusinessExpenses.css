@@ -1,0 +1,37 @@
+.expense-table {
+  min-width: 0;
+}
+.expense-table thead th:first-child {
+  width: 24.4%;
+}
+.expense-table thead th:nth-child(2) {
+  width: 47.8%;
+}
+.expense-table :is(th, td) {
+  overflow-wrap: anywhere;
+}
+.expense-table button {
+  text-align: left;
+}
+.expense-details {
+  min-height: 300px;
+}
+@media (max-width: 1050px) {
+  .expense-details {
+    min-height: 0;
+  }
+}
+
+.staff-expenses .owner-heading { gap: 12px; flex-wrap: wrap; }
+.staff-expenses .transaction-columns {
+  grid-template-columns: minmax(0, 65fr) minmax(0, 35fr);
+  gap: 12px;
+}
+.staff-expenses .expense-table thead th { width: 33.33%; }
+.staff-expenses .expense-details { min-height: 0; }
+.staff-expenses .transaction-breakdown { border: 0; padding-top: 4px; }
+.staff-expenses .transaction-breakdown dd { overflow-wrap: anywhere; }
+.staff-expenses .pos-primary { background: var(--green); color: white; }
+@media (max-width: 1050px) {
+  .staff-expenses .transaction-columns { grid-template-columns: minmax(0, 1fr); }
+}

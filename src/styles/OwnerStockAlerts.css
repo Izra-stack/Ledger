@@ -1,0 +1,133 @@
+.stock-table {
+  min-width: 0;
+}
+.stock-table thead th:first-child {
+  width: 34%;
+}
+.stock-table thead th:nth-child(2) {
+  width: 32%;
+}
+.stock-table :is(th, td) {
+  overflow-wrap: anywhere;
+}
+.stock-table button {
+  text-align: left;
+}
+.stock-alert-type {
+  color: #80591f;
+  font-weight: 600;
+}
+.stock-details {
+  min-height: 341px;
+  padding-bottom: 22px;
+}
+.stock-open,
+.stock-dialog footer button {
+  min-height: 42px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 10px;
+  background: #e8f0e1;
+  color: var(--green);
+  font-size: 14px;
+  font-weight: 600;
+}
+.stock-open {
+  min-width: 164px;
+  min-height: 44px;
+  margin-top: 19px;
+  background: var(--green);
+  color: white;
+}
+.stock-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(560px, calc(100% - 32px));
+  max-height: calc(100dvh - 24px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 26px 27px 30px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.stock-dialog::backdrop {
+  background: rgb(18 36 24 / 44%);
+}
+.stock-dialog h2 {
+  padding-right: 40px;
+  font-size: 27px;
+  line-height: 36px;
+  font-weight: 700;
+}
+.stock-dialog h2:focus {
+  outline: none;
+}
+.stock-close {
+  position: absolute;
+  top: 19px;
+  right: 23px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+}
+.stock-close img {
+  display: block;
+}
+.stock-dialog .stock-dialog-product {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin-top: 8px;
+  align-items: baseline;
+}
+.stock-dialog-product span {
+  font-size: 14px;
+}
+.stock-dialog dl {
+  margin: 18px 0 0;
+  padding: 6px 16px 12px;
+  border-radius: 10px;
+  background: #e8f0e1;
+}
+.stock-dialog dl div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  min-height: 35px;
+  gap: 6px;
+}
+.stock-dialog dl div + div {
+  border-top: 1px solid var(--line);
+}
+.stock-dialog dt {
+  color: var(--muted);
+  font-size: 14px;
+}
+.stock-dialog dd {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.stock-dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  margin: 27px 5px 0 0;
+}
+@media (max-width: 1050px) {
+  .stock-details {
+    min-height: 0;
+  }
+}
+@media (max-width: 600px) {
+  .stock-dialog {
+    padding-inline: 16px;
+  }
+  .stock-close {
+    right: 12px;
+  }
+}

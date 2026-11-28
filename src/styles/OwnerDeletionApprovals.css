@@ -1,0 +1,175 @@
+.deletion-table {
+  min-width: 0;
+}
+.deletion-table thead th:first-child {
+  width: 36.2%;
+}
+.deletion-table thead th:nth-child(2) {
+  width: 42%;
+}
+.deletion-table :is(th, td) {
+  overflow-wrap: anywhere;
+}
+.deletion-table th button {
+  text-align: left;
+}
+.deletion-table tbody td:last-child {
+  font-weight: 600;
+}
+.deletion-table [data-request-status="Pending"] {
+  color: #80591f;
+}
+.deletion-table [data-request-status="Rejected"] {
+  color: #82342c;
+}
+.deletion-table [data-request-status="Approved"] {
+  color: var(--green);
+}
+.deletion-details {
+  min-height: 350px;
+  overflow-wrap: anywhere;
+}
+.deletion-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 19px;
+}
+.deletion-actions button,
+.deletion-dialog footer button {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: #e8f0e1;
+  color: var(--green);
+  font-size: 14px;
+  font-weight: 600;
+}
+.deletion-actions .deletion-primary,
+.deletion-dialog footer .deletion-primary {
+  background: var(--green);
+  color: white;
+}
+.deletion-dialog footer .deletion-danger {
+  background: #82342c;
+  color: white;
+}
+.deletion-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(560px, calc(100% - 32px));
+  max-height: calc(100dvh - 24px);
+  overflow: hidden auto;
+  scrollbar-width: none;
+  padding: 26px 27px 32px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.deletion-dialog::backdrop {
+  background: rgb(18 36 24 / 44%);
+}
+.deletion-dialog h2 {
+  padding-right: 40px;
+  font-size: 27px;
+  line-height: 36px;
+  font-weight: 700;
+}
+.deletion-dialog h2:focus {
+  outline: none;
+}
+.deletion-close {
+  position: absolute;
+  top: 19px;
+  right: 23px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 8px;
+}
+.deletion-close img {
+  display: block;
+}
+.deletion-dialog p {
+  margin: 7px 0 20px;
+  color: var(--muted);
+  font-size: 15px;
+}
+.deletion-dialog label {
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.deletion-dialog textarea {
+  width: 100%;
+  min-height: 65px;
+  resize: vertical;
+  padding: 12px;
+  border: 1px solid #8dab82;
+  border-radius: 9px;
+  background: white;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 400;
+}
+.deletion-reason {
+  margin: 0;
+  padding: 12px 15px;
+  border-radius: 10px;
+  background: #e8f0e1;
+  display: grid;
+  grid-template-columns: 38% minmax(0, 1fr);
+  gap: 8px;
+  font-size: 14px;
+}
+.deletion-reason dt {
+  color: var(--muted);
+}
+.deletion-reason dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.deletion-dialog footer {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 46px;
+}
+.deletion-dialog footer button {
+  min-height: 40px;
+  padding-inline: 16px;
+}
+@media (max-width: 1050px) {
+  .deletion-details {
+    min-height: 0;
+  }
+}
+@media (max-width: 600px) {
+  .deletion-dialog {
+    padding-inline: 16px;
+  }
+  .deletion-close {
+    right: 12px;
+  }
+  .deletion-dialog h2 {
+    font-size: 23px;
+    line-height: 30px;
+  }
+}
+
+.status-filter-options [data-status="Pending"] {
+  color: #80591f;
+}
+.status-filter-options [data-status="Rejected"] {
+  color: #82342c;
+}
+.status-filter-options [data-status="Approved"] {
+  color: var(--green);
+}

@@ -1,0 +1,80 @@
+.status-filter-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 167px;
+  gap: 12px;
+  margin: 13px 0 19px;
+}
+.status-filter-toolbar :is(.transaction-search, .inventory-search) {
+  margin: 0;
+}
+.status-filter {
+  position: relative;
+}
+.status-filter-trigger,
+.status-filter-options {
+  width: 100%;
+  border: 1px solid var(--green);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--green);
+  font-size: 14px;
+}
+.status-filter-trigger {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 45px;
+  padding: 0 16px 0 10px;
+  font-weight: 600;
+}
+.status-filter-icon {
+  display: block;
+  flex: none;
+  transition: transform 180ms ease-in-out;
+}
+.status-filter-trigger[aria-expanded="true"] .status-filter-icon {
+  transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .status-filter-icon {
+    transition: none;
+  }
+}
+.status-filter-options {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 8px);
+  right: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: hidden;
+}
+.status-filter-options li + li {
+  border-top: 1px solid var(--green);
+}
+.status-filter-options button {
+  width: 100%;
+  min-height: 37px;
+  padding: 0 9px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+.status-filter-options button:hover {
+  background: #e8f0e1;
+}
+.status-filter-options button:focus-visible {
+  outline-offset: -3px;
+}
+@media (max-width: 520px) {
+  .status-filter-toolbar {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .status-filter {
+    width: min(167px, 100%);
+    justify-self: end;
+  }
+}

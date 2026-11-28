@@ -1,0 +1,30 @@
+.audit-ledger h2 {
+  font-size: 21px;
+  line-height: 27px;
+}
+.audit-table thead th:first-child {
+  width: 20.2%;
+}
+.audit-table thead th:nth-child(2) {
+  width: 24%;
+}
+.audit-table thead th:nth-child(3) {
+  width: 32.9%;
+}
+.audit-table thead th:nth-child(4) {
+  width: auto;
+}
+.audit-table tbody tr {
+  cursor: auto;
+}
+.audit-table tbody tr:hover {
+  background: transparent;
+}
+.audit-table tbody td:first-child {
+  color: var(--ink);
+  font-weight: 600;
+}
+.audit-ledger .transaction-empty {
+  margin-top: 16px;
+  color: var(--muted);
+}

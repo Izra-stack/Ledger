@@ -1,0 +1,25 @@
+.staff-payments .transaction-columns {
+  grid-template-columns: minmax(0, 65fr) minmax(0, 35fr);
+  gap: 12px;
+}
+.staff-payments .owner-heading { gap: 12px; flex-wrap: wrap; }
+.staff-payments .transaction-table { min-width: 0; }
+.staff-payments .transaction-table thead th { width: 33.33%; }
+.staff-payments .transaction-table :is(th, td) { overflow-wrap: anywhere; }
+.staff-payments .transaction-table button { text-align: left; }
+.staff-payments .transaction-details { min-height: 0; }
+.payment-selection { margin-top: 16px; }
+.staff-payments .transaction-breakdown { border: 0; padding-top: 4px; }
+.payment-record-button {
+  margin-top: 16px;
+  min-height: 41px;
+  padding: 0 15px;
+  border: 0;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.staff-payments :is(.pos-primary, .payment-record-button) { background: var(--green); color: white; }
+@media (max-width: 1050px) {
+  .staff-payments .transaction-columns { grid-template-columns: minmax(0, 1fr); }
+}
