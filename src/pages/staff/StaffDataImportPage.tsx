@@ -1,21 +1,24 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { apiFetch } from '../../api/client'
 import OwnerSidebar from '../../components/layout/OwnerSidebar'
 import { SalesDialog, Summary } from '../../components/ui/SalesDialog'
 import addIcon from '../../assets/icons/add.svg'
-import { importFields, importTypes, loadImportHistory, readImportFile, saveImport, validateImport, type ImportType } from '../../data/staffImport'
+import { importFields, importTypes, type ImportType } from '../../data/staffImport'
 import '../../styles/OwnerTransactions.css'
 import '../../styles/StaffDataImport.css'
 
 const dateFormat = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' })
 const rows = (count: number) => `${count} ${count === 1 ? 'row' : 'rows'}`
 
-function ImportFlow({ close, saved }: { close: () => void; saved: () => void }) {
+type ImportHistoryEntry = { id: string; date: string; file: string; imported: number }
+type BatchRow = { number: number; name: string; issue?: string; record?: unknown }
+
+function ImportFlow({ close, saved }: { close: () => void; saved: () => Promise<void> }) {
   const [stage, setStage] = useState<'upload' | 'preview' | 'confirm' | 'results'>('upload')
   const [type, setType] = useState<ImportType>('Farmer records')
   const [file, setFile] = useState<File>()
-  const [sheet, setSheet] = useState<Awaited<ReturnType<typeof readImportFile>>>()
-  const [batch, setBatch] = useState<ReturnType<typeof validateImport>>()
-  const [result, setResult] = useState<ReturnType<typeof saveImport>>()
+  const [batch, setBatch] = useState<{ type: ImportType; rows: BatchRow[] }>()
+  const [result, setResult] = useState<{ imported: number; skipped: number }>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const valid = batch?.rows.filter(row => row.record).length ?? 0
@@ -33,9 +36,14 @@ function ImportFlow({ close, saved }: { close: () => void; saved: () => void }) 
     setBusy(true)
     setError('')
     try {
-      const cells = await readImportFile(file)
-      setBatch(validateImport(type, cells))
-      setSheet(cells)
+      const formData = new FormData()
+      formData.append('type', type)
+      formData.append('file', file)
+      const res = await apiFetch<{ batch: { type: ImportType; rows: BatchRow[] } }>('/api/imports/validate', {
+        method: 'POST',
+        body: formData,
+      })
+      setBatch(res.batch)
       setStage('preview')
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not read the file.')
@@ -44,21 +52,25 @@ function ImportFlow({ close, saved }: { close: () => void; saved: () => void }) 
     }
   }
 
-  function confirm() {
-    if (!file || !sheet || !batch) return
+  async function confirm() {
+    if (!file || !batch || busy) return
+    setBusy(true)
+    setError('')
     try {
-      const current = validateImport(type, sheet)
-      if (current.rows.some((row, index) => row.issue !== batch.rows[index]?.issue)) {
-        setBatch(current)
-        setStage('preview')
-        setError('The existing records changed. Review the updated results.')
-        return
-      }
-      setResult(saveImport(current, file.name))
+      const formData = new FormData()
+      formData.append('type', type)
+      formData.append('file', file)
+      const res = await apiFetch<{ imported: number; skipped: number }>('/api/imports/commit', {
+        method: 'POST',
+        body: formData,
+      })
+      setResult(res)
       setStage('results')
-      saved()
-    } catch {
-      setError('Could not save the import. Please try again.')
+      await saved()
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not save the import. Please try again.')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -91,8 +103,10 @@ function ImportFlow({ close, saved }: { close: () => void; saved: () => void }) 
     {stage === 'confirm' && <>
       <Summary rows={[['To import', `${valid} valid ${valid === 1 ? 'row' : 'rows'}`], ['To skip', `${rows(skipped)} with validation issues`]]} />
       <footer>
-        <button type="button" onClick={() => { setError(''); setStage('preview') }}>Back</button>
-        <button type="button" className="pos-primary" onClick={confirm}>Import valid rows</button>
+        <button type="button" disabled={busy} onClick={() => { setError(''); setStage('preview') }}>Back</button>
+        <button type="button" disabled={busy} className="pos-primary" onClick={() => void confirm()}>
+          {busy ? 'Importing…' : 'Import valid rows'}
+        </button>
       </footer>
     </>}
     {stage === 'results' && result && <>
@@ -103,8 +117,22 @@ function ImportFlow({ close, saved }: { close: () => void; saved: () => void }) 
 }
 
 export default function StaffDataImportPage() {
-  const [history, setHistory] = useState(loadImportHistory)
+  const [history, setHistory] = useState<ImportHistoryEntry[]>([])
   const [open, setOpen] = useState(false)
+
+  async function reload() {
+    try {
+      const res = await apiFetch<{ history: ImportHistoryEntry[] }>('/api/imports')
+      setHistory(res.history)
+    } catch {
+      /* Keep current list on transient error. */
+    }
+  }
+
+  useEffect(() => {
+    void reload()
+  }, [])
+
   return <div className="owner-dashboard">
     <OwnerSidebar role="staff" activePage="data-import" />
     <main className="owner-main staff-data-import">
@@ -124,6 +152,7 @@ export default function StaffDataImportPage() {
               <td>{entry.file}</td><td>{entry.imported} imported</td>
             </tr>)}</tbody>
           </table>
+          {!history.length && <p className="transaction-empty">No imports recorded yet.</p>}
         </section>
         <aside className="transaction-details" aria-labelledby="accepted-records">
           <h2 id="accepted-records">Accepted records</h2>
@@ -131,7 +160,7 @@ export default function StaffDataImportPage() {
           <dl className="transaction-breakdown"><div><dt>File formats</dt><dd>CSV or Excel (.xlsx)</dd></div></dl>
         </aside>
       </div>
-      {open && <ImportFlow close={() => setOpen(false)} saved={() => setHistory(loadImportHistory())} />}
+      {open && <ImportFlow close={() => setOpen(false)} saved={reload} />}
     </main>
   </div>
 }

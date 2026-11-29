@@ -1,17 +1,11 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { apiFetch } from "../../api/client";
 import StockMovementHistory from "../../components/inventory/StockMovementHistory";
 import InventoryThresholdDialog from "../../components/inventory/InventoryThresholdDialog";
 import OwnerSidebar from "../../components/layout/OwnerSidebar";
 import StatusFilter from "../../components/ui/StatusFilter";
 import SearchField from "../../components/ui/SearchField";
-import {
-  loadInventory,
-  productId,
-  searchInventory,
-  loadThresholds,
-  thresholdKey,
-  type InventoryProduct,
-} from "../../data/inventory";
+import { searchInventory, type InventoryProduct } from "../../data/inventory";
 import "../../styles/OwnerInventory.css";
 
 const statusLabels = {
@@ -38,19 +32,37 @@ function StockStatus({
 }
 
 export default function OwnerInventoryPage() {
-  const [inventory] = useState(loadInventory);
+  const [inventory, setInventory] = useState<InventoryProduct[]>([]);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<(typeof statusOptions)[number]>("All status");
-  const [selection, setSelection] = useState(inventory[0].code);
-  const [thresholds, setThresholds] = useState(loadThresholds);
+  const [selection, setSelection] = useState("");
   const [thresholdOpen, setThresholdOpen] = useState(false);
   const thresholdTrigger = useRef<HTMLButtonElement>(null);
   const details = useRef<HTMLElement>(null);
-  const thresholdOf = (product: InventoryProduct) => thresholds[productId(product)] ?? product.threshold;
-  const results = searchInventory(inventory, query).filter(product =>
-    filter === "All status" || statusLabels[stockStatus(product.onHand, thresholdOf(product))] === filter,
+
+  async function reload(focusCode?: string) {
+    try {
+      const res = await apiFetch<{ products: InventoryProduct[] }>("/api/products");
+      setInventory(res.products);
+      if (focusCode) setSelection(focusCode);
+      else if (res.products[0] && !selection) setSelection(res.products[0].code);
+    } catch {
+      /* Keep current view on fetch failure. */
+    }
+  }
+
+  useEffect(() => {
+    void reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const thresholdOf = (product: InventoryProduct) => product.threshold;
+  const results = searchInventory(inventory, query).filter(
+    (product) =>
+      filter === "All status" ||
+      statusLabels[stockStatus(product.onHand, thresholdOf(product))] === filter,
   );
-  const selected = results.find(product => product.code === selection) ?? results[0];
+  const selected = results.find((product) => product.code === selection) ?? results[0];
 
   function selectProduct(product: InventoryProduct) {
     setSelection(product.code);
@@ -63,19 +75,16 @@ export default function OwnerInventoryPage() {
     requestAnimationFrame(() => thresholdTrigger.current?.focus());
   }
 
-  function saveThreshold(product: InventoryProduct, value: number) {
-    if (!Number.isSafeInteger(value) || value < 0) return;
-    const next = { ...thresholds, [productId(product)]: value };
-    setThresholds(next);
-    try {
-      sessionStorage.setItem(thresholdKey, JSON.stringify(next));
-    } catch {
-      /* Keep edits in this view. */
-    }
+  async function saveThreshold(product: InventoryProduct, value: number) {
+    if (!Number.isSafeInteger(value) || value < 0 || !product.id) return;
+    await apiFetch(`/api/products/${product.id}/threshold`, {
+      method: "PATCH",
+      body: JSON.stringify({ threshold: value }),
+    });
     setQuery("");
     setFilter("All status");
-    setSelection(product.code);
     closeThreshold();
+    await reload(product.code);
   }
 
   return (
@@ -107,7 +116,12 @@ export default function OwnerInventoryPage() {
                 value={query}
                 onChange={setQuery}
               />
-              <StatusFilter value={filter} options={statusOptions} change={setFilter} label="Filter inventory by status" />
+              <StatusFilter
+                value={filter}
+                options={statusOptions}
+                change={setFilter}
+                label="Filter inventory by status"
+              />
             </div>
             <div className="inventory-table-wrap">
               <table className="inventory-table">
@@ -208,7 +222,7 @@ export default function OwnerInventoryPage() {
             products={inventory}
             thresholdOf={thresholdOf}
             onClose={closeThreshold}
-            onSave={saveThreshold}
+            onSave={(product, value) => void saveThreshold(product, value)}
           />
         )}
       </main>

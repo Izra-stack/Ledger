@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { apiFetch } from "../../api/client";
 import OwnerSidebar from "../../components/layout/OwnerSidebar";
 import SearchField from "../../components/ui/SearchField";
 import StaffInventoryDialog, {
@@ -6,9 +7,7 @@ import StaffInventoryDialog, {
 } from "../../components/inventory/StaffInventoryDialog";
 import StockMovementHistory from "../../components/inventory/StockMovementHistory";
 import {
-  loadInventory,
   productId,
-  saveInventory,
   searchInventory,
   type InventoryProduct,
 } from "../../data/inventory";
@@ -17,11 +16,32 @@ import "../../styles/OwnerInventory.css";
 import "../../styles/StaffInventory.css";
 
 export default function StaffInventoryPage() {
-  const [products, setProducts] = useState(loadInventory);
+  const [products, setProducts] = useState<InventoryProduct[]>([]);
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState("");
   const [action, setAction] = useState<InventoryAction>();
   const details = useRef<HTMLElement>(null);
+
+  async function reload(focusId?: string) {
+    try {
+      const res = await apiFetch<{ products: InventoryProduct[] }>("/api/products");
+      setProducts(res.products);
+      if (focusId) {
+        setQuery("");
+        setSelection(focusId);
+      } else if (res.products[0] && !selection) {
+        setSelection(productId(res.products[0]));
+      }
+    } catch {
+      /* Keep current list on transient error. */
+    }
+  }
+
+  useEffect(() => {
+    void reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const results = searchInventory(products, query);
   const selected =
     results.find((product) => productId(product) === selection) ?? results[0];
@@ -30,20 +50,6 @@ export default function StaffInventoryPage() {
     setQuery("");
     setSelection(productId(product));
     setAction(undefined);
-  }
-
-  function save(product: InventoryProduct) {
-    const exists = products.some(
-      (item) => productId(item) === productId(product),
-    );
-    const next = exists
-      ? products.map((item) =>
-          productId(item) === productId(product) ? product : item,
-        )
-      : [product, ...products];
-    saveInventory(next);
-    setProducts(next);
-    showProduct(product);
   }
 
   return (
@@ -206,7 +212,10 @@ export default function StaffInventoryPage() {
             product={action === "add" ? undefined : selected}
             products={products}
             close={() => setAction(undefined)}
-            save={save}
+            saved={(focusId) => {
+              setAction(undefined);
+              void reload(focusId);
+            }}
             select={showProduct}
           />
         )}

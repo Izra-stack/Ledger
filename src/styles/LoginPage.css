@@ -21,6 +21,7 @@
 .login-brand {
   width: 396px;
   max-width: 100%;
+  min-width: 0;
   color: white;
 }
 
@@ -39,7 +40,7 @@
 .login-wordmark {
   margin: 0;
   font:
-    900 60px/1.5 Poppins,
+    900 clamp(40px, 5vw, 60px)/1.5 Poppins,
     sans-serif;
   letter-spacing: -0.05em;
 }

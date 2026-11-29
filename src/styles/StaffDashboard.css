@@ -10,7 +10,7 @@
   gap: 12px;
   padding: 18px clamp(12px, 2vw, 36px);
 }
-.staff-quick-action strong { font-size: 20px; line-height: 26px; color: var(--ink); margin: 0 0 6px; }
+.staff-quick-action strong { display: block; font-size: 20px; line-height: 26px; color: var(--ink); margin: 0 0 6px; }
 .staff-quick-action i {
   display: block;
   width: 22px;
@@ -20,11 +20,11 @@
   border-width: 5px 5px 0 0;
   transform: rotate(45deg);
 }
-.staff-dashboard-columns { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; align-items: start; margin-top: 27px; }
+.staff-dashboard-columns { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; align-items: start; margin-top: 27px; }
 .staff-dashboard-columns h2 { font-size: 20px; }
 .staff-activity { margin-top: 0; padding: 20px 22px 22px; }
 .staff-activity table { width: 100%; border-spacing: 0; text-align: left; margin-top: 16px; table-layout: fixed; }
-.staff-activity th, .staff-activity td { padding-inline: 11px; }
+.staff-activity th, .staff-activity td { padding-inline: 11px; overflow-wrap: anywhere; }
 .staff-activity thead th { background: #e8f0e1; height: 39px; font-size: 13px; color: var(--muted); }
 .staff-activity thead th:first-child { border-radius: 7px 0 0 7px; }
 .staff-activity thead th:last-child { border-radius: 0 7px 7px 0; }

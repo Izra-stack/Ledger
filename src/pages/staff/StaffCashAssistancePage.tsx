@@ -1,18 +1,19 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { apiFetch } from "../../api/client";
 import OwnerSidebar from "../../components/layout/OwnerSidebar";
 import SearchField from "../../components/ui/SearchField";
 import DateFilter from "../../components/ui/DateFilter";
 import { SalesDialog, Summary } from "../../components/ui/SalesDialog";
-import { loadFarmers } from "../../data/farmers";
+import type { Farmer } from "../../data/farmers";
 import {
-  loadAssistance,
-  recordAssistance,
   assistanceDate,
   localRelease,
   type Assistance,
 } from "../../data/cashAssistance";
 import "../../styles/OwnerTransactions.css";
 import "../../styles/StaffCashAssistance.css";
+
+type AssistanceRow = Assistance & { farmerName: string };
 
 const money = new Intl.NumberFormat("en-PH", {
   style: "currency",
@@ -26,16 +27,17 @@ const formatTime = (time: string) =>
     hour: "numeric",
     minute: "2-digit",
     timeZone: "UTC",
-  }).format(new Date(`2000-01-01T${time}:00Z`));
+  }).format(new Date(`2000-01-01T${time.slice(0, 5)}:00Z`));
 
 function RecordAssistance({
+  farmers,
   close,
   saved,
 }: {
+  farmers: Farmer[];
   close: () => void;
-  saved: (record: Assistance) => void;
+  saved: (record: AssistanceRow) => void;
 }) {
-  const [farmers] = useState(loadFarmers);
   const [farmerId, setFarmerId] = useState("");
   const [amount, setAmount] = useState("");
   const [release, setRelease] = useState(localRelease);
@@ -44,6 +46,31 @@ function RecordAssistance({
   const farmer = farmers.find((item) => item.id === farmerId);
   const cents = Math.round(Number(amount) * 100);
   const [date, time] = release.split("T");
+
+  async function confirm() {
+    if (!farmer) return;
+    try {
+      const res = await apiFetch<{ record: AssistanceRow }>(
+        "/api/cash-assistance",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            farmerId,
+            cents,
+            date,
+            time: time.slice(0, 5),
+          }),
+        },
+      );
+      saved(res.record);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not save assistance. Please try again.",
+      );
+    }
+  }
 
   return (
     <SalesDialog
@@ -81,14 +108,7 @@ function RecordAssistance({
             <button
               type="button"
               className="pos-primary"
-              onClick={() => {
-                if (!farmer) return;
-                try {
-                  saved(recordAssistance({ farmerId, cents, date, time }));
-                } catch {
-                  setError("Could not save assistance. Please try again.");
-                }
-              }}
+              onClick={() => void confirm()}
             >
               Confirm assistance
             </button>
@@ -156,28 +176,44 @@ function RecordAssistance({
 }
 
 export default function StaffCashAssistancePage() {
-  const [records, setRecords] = useState(loadAssistance);
-  const [farmers] = useState(loadFarmers);
+  const [records, setRecords] = useState<AssistanceRow[]>([]);
+  const [farmers, setFarmers] = useState<Farmer[]>([]);
   const [query, setQuery] = useState("");
   const [date, setDate] = useState("");
   const [selection, setSelection] = useState("");
   const [open, setOpen] = useState(false);
   const details = useRef<HTMLElement>(null);
-  const names = new Map(farmers.map((farmer) => [farmer.id, farmer.name]));
-  const farmerName = (record: Assistance) =>
-    names.get(record.farmerId) ?? "Unknown farmer";
+
+  async function reload(focusId?: string) {
+    try {
+      const [assistRes, farmerRes] = await Promise.all([
+        apiFetch<{ records: AssistanceRow[] }>("/api/cash-assistance"),
+        apiFetch<{ farmers: Farmer[] }>("/api/farmers"),
+      ]);
+      setRecords(assistRes.records);
+      setFarmers(farmerRes.farmers);
+      if (focusId) setSelection(focusId);
+    } catch {
+      /* Keep current list on transient error. */
+    }
+  }
+
+  useEffect(() => {
+    void reload();
+  }, []);
+
   const term = query.trim().toLowerCase();
   const results = records.filter(
     (record) =>
       (!date || record.date === date) &&
-      [farmerName(record), record.date, assistanceDate(record.date)].some(
+      [record.farmerName, record.date, assistanceDate(record.date)].some(
         (value) => value.toLowerCase().includes(term),
       ),
   );
   const selected =
     results.find((record) => record.id === selection) ?? results[0];
 
-  function select(record: Assistance) {
+  function select(record: AssistanceRow) {
     setSelection(record.id);
     if (window.matchMedia("(max-width: 1050px)").matches)
       details.current?.focus();
@@ -235,7 +271,7 @@ export default function StaffCashAssistancePage() {
                         type="button"
                         aria-pressed={record === selected}
                         aria-controls="assistance-details"
-                        aria-label={`View assistance for ${farmerName(record)} on ${assistanceDate(record.date)}`}
+                        aria-label={`View assistance for ${record.farmerName} on ${assistanceDate(record.date)}`}
                         onClick={(event) => {
                           event.stopPropagation();
                           select(record);
@@ -247,7 +283,7 @@ export default function StaffCashAssistancePage() {
                         )}
                       </button>
                     </th>
-                    <td>{farmerName(record)}</td>
+                    <td>{record.farmerName}</td>
                     <td>{formatAmount(record.cents)}</td>
                   </tr>
                 ))}
@@ -271,7 +307,7 @@ export default function StaffCashAssistancePage() {
               <dl className="transaction-breakdown">
                 <div>
                   <dt>Farmer</dt>
-                  <dd>{farmerName(selected)}</dd>
+                  <dd>{selected.farmerName}</dd>
                 </div>
                 <div>
                   <dt>Release amount</dt>
@@ -295,13 +331,13 @@ export default function StaffCashAssistancePage() {
         </div>
         {open && (
           <RecordAssistance
+            farmers={farmers}
             close={() => setOpen(false)}
             saved={(record) => {
-              setRecords(loadAssistance());
-              setSelection(record.id);
               setQuery("");
               setDate("");
               setOpen(false);
+              void reload(record.id);
             }}
           />
         )}

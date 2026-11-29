@@ -1,0 +1,309 @@
+import { Router } from "express";
+import multer from "multer";
+import Papa from "papaparse";
+import readXlsxFile from "read-excel-file/node";
+import { z } from "zod";
+import { pool, withTransaction } from "../db/pool.js";
+import { authenticate, requireRole } from "../middleware/auth.js";
+import { AppError } from "../middleware/errorHandler.js";
+import { logAudit } from "../services/audit.service.js";
+
+export const importsRouter = Router();
+importsRouter.use(authenticate, requireRole("staff"));
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+});
+
+const importTypeSchema = z.enum(["Farmer records", "Product records"]);
+type ImportType = z.infer<typeof importTypeSchema>;
+type Cell = string | number | boolean | Date | null;
+
+const normalize = (v: string) => v.trim().toLowerCase().replace(/\s+/g, " ");
+const phoneKey = (v: string) =>
+  v.replace(/[\s()+-]/g, "").replace(/^63(?=9\d{9}$)/, "0");
+const headerKey = (v: Cell) =>
+  String(v ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+
+const csvHeaders: Record<ImportType, readonly string[]> = {
+  "Farmer records": ["name", "contact", "address"],
+  "Product records": ["name", "code", "unit", "onhand", "threshold", "unitprice"],
+};
+
+async function parseUploadedFile(file: Express.Multer.File): Promise<Cell[][]> {
+  if (/\.xlsx$/i.test(file.originalname)) {
+    const rows = await readXlsxFile(file.buffer);
+    return rows as Cell[][];
+  }
+  if (/\.csv$/i.test(file.originalname)) {
+    const parsed = Papa.parse<string[]>(file.buffer.toString("utf8"), {
+      delimiter: ",",
+    });
+    if (parsed.errors.length) {
+      throw new AppError(
+        400,
+        "The CSV could not be read. Check that quoted fields are closed.",
+      );
+    }
+    return parsed.data;
+  }
+  throw new AppError(400, "Choose a CSV or Excel (.xlsx) file.");
+}
+
+async function validateSheet(type: ImportType, sheet: Cell[][]) {
+  if (sheet.length > 2001) {
+    throw new AppError(400, "Import up to 2,000 rows at a time.");
+  }
+
+  const headers = sheet[0]?.map(headerKey) ?? [];
+  const aliases: Record<string, string> = {
+    fullname: "name",
+    farmername: "name",
+    productname: "name",
+    contactnumber: "contact",
+    phonenumber: "contact",
+    productcode: "code",
+    lowstockthreshold: "threshold",
+    expirydate: "expiry",
+  };
+  const columns = headers.map((h) => aliases[h] ?? h);
+  if (csvHeaders[type].some((h) => columns.filter((v) => v === h).length !== 1)) {
+    throw new AppError(400, "The first row must contain each required column once.");
+  }
+
+  const source = sheet
+    .slice(1)
+    .map((cells, index) => ({ cells, number: index + 2 }))
+    .filter(({ cells }) => cells.some((c) => String(c ?? "").trim()));
+
+  if (!source.length) {
+    throw new AppError(400, "The file contains no records.");
+  }
+
+  const cell = (cells: Cell[], field: string) => cells[columns.indexOf(field)];
+  const field = (cells: Cell[], name: string) =>
+    String(cell(cells, name) ?? "").trim();
+
+  if (type === "Farmer records") {
+    const existing = await pool.query<{
+      normalized_name: string;
+      normalized_contact: string;
+    }>(
+      `SELECT normalized_name, normalized_contact FROM farmers WHERE deleted_at IS NULL`,
+    );
+    const names = new Set(existing.rows.map((r) => r.normalized_name));
+    const contacts = new Set(existing.rows.map((r) => r.normalized_contact));
+
+    const rows = source.map(({ cells, number }) => {
+      const name = field(cells, "name");
+      const rawContact = field(cells, "contact");
+      const normPhone = phoneKey(rawContact);
+      const contact = /^9\d{9}$/.test(normPhone) ? `0${normPhone}` : rawContact;
+      const address = field(cells, "address");
+      const base = { number, name: name || "Unnamed item" };
+
+      if (!name) return { ...base, issue: "Missing name" };
+      if (!/^\d{7,15}$/.test(phoneKey(contact)) || !address) {
+        return { ...base, issue: "Valid contact and address required" };
+      }
+      if (names.has(normalize(name)) || contacts.has(phoneKey(contact))) {
+        return { ...base, issue: "Possible duplicate" };
+      }
+      names.add(normalize(name));
+      contacts.add(phoneKey(contact));
+      return { ...base, record: { name, contact, address } };
+    });
+
+    return { type, rows };
+  }
+
+  const existing = await pool.query<{ name: string; code: string }>(
+    `SELECT LOWER(name) AS name, LOWER(code) AS code FROM products WHERE deleted_at IS NULL`,
+  );
+  const names = new Set(existing.rows.map((r) => normalize(r.name)));
+  const codes = new Set(existing.rows.map((r) => normalize(r.code)));
+
+  const rows = source.map(({ cells, number }) => {
+    const name = field(cells, "name");
+    const code = field(cells, "code");
+    const unit = field(cells, "unit");
+    const quantity = field(cells, "onhand");
+    const minimum = field(cells, "threshold");
+    const price = field(cells, "unitprice");
+    const onHand = Number(quantity);
+    const threshold = Number(minimum);
+    const unitPrice = Number(price);
+    const expiryCell = cell(cells, "expiry");
+    const expiry =
+      expiryCell instanceof Date
+        ? expiryCell.toISOString().slice(0, 10)
+        : field(cells, "expiry");
+    const expiryTime = Date.parse(expiry);
+    const base = { number, name: name || "Unnamed item" };
+
+    if (!name) return { ...base, issue: "Missing name" };
+    if (!code || !unit) return { ...base, issue: "Missing code or unit" };
+    if (
+      ![quantity, minimum].every((v) => /^\d+$/.test(v)) ||
+      ![onHand, threshold].every(Number.isSafeInteger) ||
+      !/^\d+(\.\d{1,2})?$/.test(price) ||
+      !Number.isSafeInteger(Math.round(unitPrice * 100))
+    ) {
+      return { ...base, issue: "Invalid stock, threshold, or unit price" };
+    }
+    if (
+      expiry &&
+      (!/^\d{4}-\d{2}-\d{2}$/.test(expiry) ||
+        !Number.isFinite(expiryTime) ||
+        new Date(expiryTime).toISOString().slice(0, 10) !== expiry)
+    ) {
+      return { ...base, issue: "Invalid expiry date" };
+    }
+    if (names.has(normalize(name)) || codes.has(normalize(code))) {
+      return { ...base, issue: "Possible duplicate" };
+    }
+    names.add(normalize(name));
+    codes.add(normalize(code));
+    return {
+      ...base,
+      record: {
+        code,
+        name,
+        unit,
+        onHand,
+        threshold,
+        unitPriceCents: Math.round(unitPrice * 100),
+        expiry: expiry || null,
+      },
+    };
+  });
+
+  return { type, rows };
+}
+
+importsRouter.get("/", async (_req, res, next) => {
+  try {
+    const result = await pool.query<{
+      id: string;
+      date: string;
+      file_name: string;
+      imported_count: number;
+    }>(
+      `SELECT id, TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS date,
+              file_name, imported_count
+       FROM import_batches
+       ORDER BY created_at DESC
+       LIMIT 100`,
+    );
+    res.json({
+      history: result.rows.map((r) => ({
+        id: r.id,
+        date: r.date,
+        file: r.file_name,
+        imported: r.imported_count,
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+importsRouter.post("/validate", upload.single("file"), async (req, res, next) => {
+  try {
+    if (!req.file) throw new AppError(400, "No file uploaded.");
+    const type = importTypeSchema.parse(req.body.type);
+    const sheet = await parseUploadedFile(req.file);
+    const batch = await validateSheet(type, sheet);
+    res.json({ batch });
+  } catch (err) {
+    next(err);
+  }
+});
+
+importsRouter.post("/commit", upload.single("file"), async (req, res, next) => {
+  try {
+    if (!req.file) throw new AppError(400, "No file uploaded.");
+    const type = importTypeSchema.parse(req.body.type);
+    const sheet = await parseUploadedFile(req.file);
+    const batch = await validateSheet(type, sheet);
+    const validRows = batch.rows.filter((r) => "record" in r && r.record);
+
+    if (!validRows.length) {
+      throw new AppError(400, "There are no valid rows to import.");
+    }
+
+    const result = await withTransaction(async (client) => {
+      if (batch.type === "Farmer records") {
+        for (const row of validRows) {
+          const rec = (row as { record: { name: string; contact: string; address: string } }).record;
+          await client.query(
+            `INSERT INTO farmers (name, normalized_name, contact, normalized_contact, address, created_by)
+             VALUES ($1, $2, $3, $4, $5, $6)`,
+            [
+              rec.name,
+              normalize(rec.name),
+              rec.contact,
+              phoneKey(rec.contact),
+              rec.address,
+              req.user!.id,
+            ],
+          );
+        }
+      } else {
+        for (const row of validRows) {
+          const rec = (row as {
+            record: {
+              code: string;
+              name: string;
+              unit: string;
+              onHand: number;
+              threshold: number;
+              unitPriceCents: number;
+              expiry: string | null;
+            };
+          }).record;
+          await client.query(
+            `INSERT INTO products (code, name, unit, unit_price_cents, on_hand, threshold, expiry_date)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+            [
+              rec.code,
+              rec.name,
+              rec.unit,
+              rec.unitPriceCents,
+              rec.onHand,
+              rec.threshold,
+              rec.expiry,
+            ],
+          );
+        }
+      }
+
+      const skipped = batch.rows.length - validRows.length;
+      const batchRes = await client.query<{ id: string }>(
+        `INSERT INTO import_batches (import_type, file_name, imported_count, skipped_count, created_by)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING id`,
+        [batch.type, req.file!.originalname, validRows.length, skipped, req.user!.id],
+      );
+
+      await logAudit(client, {
+        actorId: req.user!.id,
+        actorName: req.user!.name,
+        action: `Imported ${batch.type.toLowerCase()}`,
+        entityType: "import",
+        entityId: batchRes.rows[0].id,
+        entityLabel: req.file!.originalname,
+        metadata: { imported: validRows.length, skipped },
+      });
+
+      return { imported: validRows.length, skipped };
+    });
+
+    res.status(201).json(result);
+  } catch (err) {
+    next(err);
+  }
+});

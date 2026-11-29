@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { apiFetch } from "../../api/client";
 import OwnerSidebar from "../../components/layout/OwnerSidebar";
 import closeIcon from "../../assets/icons/Close.svg";
-import {
-  initialReportRange,
-  reportForRange,
-} from "../../data/financialReports";
+import { initialReportRange } from "../../data/financialReports";
 import { pesos } from "../../data/ownerDashboard";
 import "../../styles/OwnerFinancialReports.css";
 
 type Range = typeof initialReportRange;
+type ReportSummary = {
+  sales: number;
+  assistance: number;
+  outstanding: number;
+  expenses: number;
+};
 
 function ReportRangeDialog({
   range,
@@ -95,9 +99,33 @@ function ReportRangeDialog({
 }
 
 export default function OwnerFinancialReportsPage() {
-  const [range, setRange] = useState(initialReportRange);
+  const [range, setRange] = useState(() => {
+    const now = new Date();
+    const to = now.toISOString().slice(0, 10);
+    const from = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
+    return { from, to };
+  });
   const [open, setOpen] = useState(false);
-  const report = reportForRange(range);
+  const [report, setReport] = useState<ReportSummary>({
+    sales: 0,
+    assistance: 0,
+    outstanding: 0,
+    expenses: 0,
+  });
+
+  useEffect(() => {
+    let active = true;
+    const params = new URLSearchParams(range);
+    apiFetch<ReportSummary>(`/api/reports/financial?${params.toString()}`)
+      .then((res) => {
+        if (active) setReport(res);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [range]);
+
   const cards = [
     { label: "Collections", amount: report.sales + report.assistance },
     { label: "Outstanding balances", amount: report.outstanding },

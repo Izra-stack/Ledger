@@ -17,11 +17,11 @@
 .pos-page button:disabled { opacity: .55; cursor: default; }
 .pos-cart { min-height: 0; padding-bottom: 22px; }
 .pos-customer, .pos-total { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.pos-customer { margin: 16px 0 0; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
+.pos-customer { flex-wrap: wrap; margin: 16px 0 0; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
 .pos-cart ul { list-style: none; padding: 0; margin: 0; }
 .pos-cart li { border-bottom: 1px solid var(--line); padding: 18px 0; }
 .pos-cart p { font-size: 14px; margin-top: 4px; }
-.pos-line-actions { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
+.pos-line-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
 .pos-total { margin: 18px 0; }
 .pos-total strong:last-child { font-size: 23px; }
 .pos-page .pos-empty { margin-top: 16px; color: var(--muted); font-size: 14px; }

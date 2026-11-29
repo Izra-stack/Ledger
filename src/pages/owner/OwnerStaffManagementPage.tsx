@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { apiFetch } from "../../api/client";
 import OwnerSidebar from "../../components/layout/OwnerSidebar";
 import StatusFilter from "../../components/ui/StatusFilter";
 import SearchField from "../../components/ui/SearchField";
@@ -20,53 +21,9 @@ type Step =
   | "edit-confirm"
   | "deactivate"
   | "reactivate";
-const storageKey = "agriledger.owner.preview.staff.v1";
-const seed: Account[] = [
-  "Sidray Ocha",
-  "Anthony Ong",
-  "Mojo",
-  "Rex Orange",
-  "Niki Niki",
-  "Luke Chiang",
-  "Rini Rini",
-  "Jeff Bernat",
-  "Bruno Major",
-].map((name, index) => ({
-  id: String(index + 1),
-  name,
-  email:
-    (index === 0 ? "sid" : name.toLowerCase().replace(/ /g, ".")) +
-    "@example.com",
-  status: index === 8 ? "Inactive" : "Active",
-}));
 
 const staffStatuses = ["All status", "Active", "Inactive"] as const;
 type StaffStatusFilter = (typeof staffStatuses)[number];
-
-function loadAccounts(): Account[] {
-  try {
-    const value: unknown = JSON.parse(
-      sessionStorage.getItem(storageKey) ?? "null",
-    );
-    if (
-      Array.isArray(value) &&
-      value.every(
-        (item) =>
-          item &&
-          typeof item.id === "string" &&
-          typeof item.name === "string" &&
-          typeof item.email === "string" &&
-          ["Active", "Inactive", "Setup pending"].includes(item.status),
-      )
-    )
-      return value.map((account) =>
-        account.status === "Setup pending" ? { ...account, status: "Active" } : account,
-      );
-  } catch {
-    /* Use the sample directory if browser storage is unavailable. */
-  }
-  return seed;
-}
 
 const titles: Record<Step, string> = {
   create: "Create Staff account",
@@ -83,18 +40,18 @@ function StaffDialog({
   account,
   accounts,
   close,
-  save,
+  reload,
 }: {
   initial: Step;
   account?: Account;
   accounts: Account[];
   close: () => void;
-  save: (account: Account) => void;
+  reload: (focusId?: string) => Promise<void>;
 }) {
   const [step, setStep] = useState(initial);
   const [name, setName] = useState(account?.name ?? "");
   const [email, setEmail] = useState(account?.email ?? "");
-  const [created, setCreated] = useState<Account>();
+  const [inviteToken, setInviteToken] = useState("");
   const [message, setMessage] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -103,11 +60,11 @@ function StaffDialog({
   const descriptions: Record<Step, string> = {
     create: "Enter the Staff member’s name and email.",
     "create-confirm": "Review the details before creating the account.",
-    created: "Copy a preview link to this Staff record.",
+    created: "Copy the one-time setup link for this Staff member.",
     edit: `${account?.name} · ${account?.status}`,
     "edit-confirm": "Review the updated account details.",
-    deactivate: `${account?.name} will lose Staff access when connected to authentication.`,
-    reactivate: `${account?.name} will regain Staff access when connected to authentication.`,
+    deactivate: `${account?.name} will lose Staff access immediately.`,
+    reactivate: `${account?.name} will regain Staff access.`,
   };
 
   useEffect(() => {
@@ -147,27 +104,67 @@ function StaffDialog({
     setStep(editing ? "edit-confirm" : "create-confirm");
   }
 
-  function createAccount() {
-    const record: Account = {
-      id: crypto.randomUUID(),
-      name,
-      email,
-      status: "Active",
-    };
-    save(record);
-    setCreated(record);
-    setStep("created");
+  async function createAccount() {
+    try {
+      const res = await apiFetch<{ account: Account; inviteToken: string }>(
+        "/api/staff",
+        {
+          method: "POST",
+          body: JSON.stringify({ name, email }),
+        },
+      );
+      setInviteToken(res.inviteToken);
+      await reload(res.account.id);
+      setStep("created");
+    } catch (err) {
+      setMessage(
+        err instanceof Error ? err.message : "Could not create Staff account.",
+      );
+    }
   }
 
-  async function copyPreview() {
-    if (!created) return;
-    const url = new URL(window.location.href);
-    url.searchParams.set("account", created.id);
+  async function saveEdit() {
+    if (!account) return;
+    try {
+      await apiFetch(`/api/staff/${account.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ name, email }),
+      });
+      await reload(account.id);
+      close();
+    } catch (err) {
+      setMessage(
+        err instanceof Error ? err.message : "Could not update Staff account.",
+      );
+    }
+  }
+
+  async function toggleStatus() {
+    if (!account) return;
+    const nextStatus = step === "deactivate" ? "Inactive" : "Active";
+    try {
+      await apiFetch(`/api/staff/${account.id}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      await reload(account.id);
+      close();
+    } catch (err) {
+      setMessage(
+        err instanceof Error ? err.message : "Could not update account status.",
+      );
+    }
+  }
+
+  async function copySetupLink() {
+    if (!inviteToken) return;
+    const url = new URL(window.location.origin);
+    url.searchParams.set("invite", inviteToken);
     try {
       await navigator.clipboard.writeText(url.href);
-      setMessage("Preview link copied.");
+      setMessage("Setup link copied.");
     } catch {
-      setMessage("Could not copy the preview link.");
+      setMessage("Could not copy the setup link.");
     }
   }
 
@@ -245,25 +242,21 @@ function StaffDialog({
           </footer>
         </form>
       ) : step === "deactivate" || step === "reactivate" ? (
-        <footer>
-          <button type="button" onClick={close}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            className={step === "deactivate" ? "staff-danger" : "staff-primary"}
-            onClick={() => {
-              if (!account) return;
-              save({
-                ...account,
-                status: step === "deactivate" ? "Inactive" : "Active",
-              });
-              close();
-            }}
-          >
-            {step === "deactivate" ? "Deactivate" : "Reactivate"}
-          </button>
-        </footer>
+        <>
+          {message && <p role="alert">{message}</p>}
+          <footer>
+            <button type="button" onClick={close}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className={step === "deactivate" ? "staff-danger" : "staff-primary"}
+              onClick={() => void toggleStatus()}
+            >
+              {step === "deactivate" ? "Deactivate" : "Reactivate"}
+            </button>
+          </footer>
+        </>
       ) : (
         <>
           <dl className="staff-summary">
@@ -290,15 +283,15 @@ function StaffDialog({
               <button
                 type="button"
                 className="staff-primary"
-                onClick={copyPreview}
+                onClick={() => void copySetupLink()}
               >
-                Copy preview link
+                Copy setup link
               </button>
             ) : step === "create-confirm" ? (
               <button
                 type="button"
                 className="staff-primary"
-                onClick={createAccount}
+                onClick={() => void createAccount()}
               >
                 Create account
               </button>
@@ -306,10 +299,7 @@ function StaffDialog({
               <button
                 type="button"
                 className="staff-primary"
-                onClick={() => {
-                  if (account) save({ ...account, name, email });
-                  close();
-                }}
+                onClick={() => void saveEdit()}
               >
                 Save changes
               </button>
@@ -322,14 +312,33 @@ function StaffDialog({
 }
 
 export default function OwnerStaffManagementPage() {
-  const [accounts, setAccounts] = useState(loadAccounts);
+  const [accounts, setAccounts] = useState<Account[]>([]);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<StaffStatusFilter>("All status");
-  const [selection, setSelection] = useState(
-    () => new URLSearchParams(window.location.search).get("account") ?? "1",
-  );
+  const [selection, setSelection] = useState("");
   const [action, setAction] = useState<{ step: Step; account?: Account }>();
   const details = useRef<HTMLElement>(null);
+
+  async function reload(focusId?: string) {
+    try {
+      const res = await apiFetch<{ accounts: Account[] }>("/api/staff");
+      setAccounts(res.accounts);
+      if (focusId) {
+        setQuery("");
+        setSelection(focusId);
+      } else if (res.accounts[0] && !selection) {
+        setSelection(res.accounts[0].id);
+      }
+    } catch {
+      /* Keep current list on fetch failure. */
+    }
+  }
+
+  useEffect(() => {
+    void reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const term = query.trim().toLowerCase();
   const matches = accounts.filter(
     (account) =>
@@ -340,24 +349,6 @@ export default function OwnerStaffManagementPage() {
   );
   const selected =
     matches.find((account) => account.id === selection) ?? matches[0];
-
-  useEffect(() => {
-    try {
-      sessionStorage.setItem(storageKey, JSON.stringify(accounts));
-    } catch {
-      /* Keep this view usable in memory. */
-    }
-  }, [accounts]);
-
-  function save(account: Account) {
-    setAccounts((list) =>
-      list.some((item) => item.id === account.id)
-        ? list.map((item) => (item.id === account.id ? account : item))
-        : [account, ...list],
-    );
-    setQuery("");
-    setSelection(account.id);
-  }
 
   function select(id: string) {
     setSelection(id);
@@ -522,7 +513,7 @@ export default function OwnerStaffManagementPage() {
             account={action.account}
             accounts={accounts}
             close={() => setAction(undefined)}
-            save={save}
+            reload={reload}
           />
         )}
       </main>

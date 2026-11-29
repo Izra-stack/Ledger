@@ -1,40 +1,46 @@
 import { useEffect, useRef, useState, type Ref } from "react";
+import { apiFetch } from "../../api/client";
 import bell from "../../assets/icons/notif-default.svg";
 import bellUnread from "../../assets/icons/notif-default-red.svg";
 import bellOpen from "../../assets/icons/notif-click.svg";
 import bellOpenUnread from "../../assets/icons/notif-click-red.svg";
-import { notifications } from "../../data/ownerDashboard";
 
-const storageKey = "agriledger.owner.preview.read-notifications";
-
-function loadReadIds(): string[] {
-  try {
-    const saved: unknown = JSON.parse(
-      sessionStorage.getItem(storageKey) ?? "[]",
-    );
-    return Array.isArray(saved)
-      ? saved.filter((id) => typeof id === "string")
-      : [];
-  } catch {
-    return [];
-  }
-}
+type NotificationItem = { id: string; title: string; detail: string };
 
 export default function OwnerNotifications() {
   const [open, setOpen] = useState(false);
-  const [readIds, setReadIds] = useState(loadReadIds);
+  const [items, setItems] = useState<NotificationItem[]>([]);
+  const [readIds, setReadIds] = useState<string[]>([]);
   const wrapper = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const unread = notifications.filter(
-    (item) => !readIds.includes(item.id),
-  ).length;
+
   useEffect(() => {
-    try {
-      sessionStorage.setItem(storageKey, JSON.stringify(readIds));
-    } catch {
-      /* In-memory state still works. */
-    }
-  }, [readIds]);
+    let active = true;
+    apiFetch<{ notifications: NotificationItem[]; readKeys: string[] }>(
+      "/api/notifications",
+    )
+      .then((res) => {
+        if (active) {
+          setItems(res.notifications);
+          setReadIds(res.readKeys);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const unread = items.filter((item) => !readIds.includes(item.id)).length;
+
+  function markRead(keys: string[]) {
+    if (!keys.length) return;
+    setReadIds((prev) => Array.from(new Set([...prev, ...keys])));
+    void apiFetch("/api/notifications/read", {
+      method: "POST",
+      body: JSON.stringify({ keys }),
+    }).catch(() => {});
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -61,8 +67,13 @@ export default function OwnerNotifications() {
 
   return (
     <div className="owner-notifications" ref={wrapper}>
-      <NotificationBell open={open} unread={unread} controls="owner-notification-panel"
-        trigger={trigger} onClick={() => setOpen(!open)} />
+      <NotificationBell
+        open={open}
+        unread={unread}
+        controls="owner-notification-panel"
+        trigger={trigger}
+        onClick={() => setOpen(!open)}
+      />
       <section
         id="owner-notification-panel"
         hidden={!open}
@@ -73,14 +84,14 @@ export default function OwnerNotifications() {
           {unread > 0 && (
             <button
               type="button"
-              onClick={() => setReadIds(notifications.map((n) => n.id))}
+              onClick={() => markRead(items.map((n) => n.id))}
             >
               Mark all as read
             </button>
           )}
         </header>
         <ul>
-          {notifications.map((item) => (
+          {items.map((item) => (
             <li key={item.id}>
               <strong>{item.title}</strong>
               <p>{item.detail}</p>
@@ -88,7 +99,7 @@ export default function OwnerNotifications() {
                 <button
                   type="button"
                   aria-label={`Mark ${item.title} as read`}
-                  onClick={() => setReadIds((ids) => [...ids, item.id])}
+                  onClick={() => markRead([item.id])}
                 >
                   Mark as read
                 </button>
@@ -96,19 +107,26 @@ export default function OwnerNotifications() {
             </li>
           ))}
         </ul>
-        {notifications.length === 0 && <p>No notifications.</p>}
+        {items.length === 0 && <p>No notifications.</p>}
       </section>
     </div>
   );
 }
 
-export function NotificationBell({ open, unread, controls, trigger, onClick, modal }: {
-  open: boolean
-  unread: number
-  controls: string
-  trigger: Ref<HTMLButtonElement>
-  onClick: () => void
-  modal?: boolean
+export function NotificationBell({
+  open,
+  unread,
+  controls,
+  trigger,
+  onClick,
+  modal,
+}: {
+  open: boolean;
+  unread: number;
+  controls: string;
+  trigger: Ref<HTMLButtonElement>;
+  onClick: () => void;
+  modal?: boolean;
 }) {
   const icon = open
     ? unread
@@ -119,10 +137,17 @@ export function NotificationBell({ open, unread, controls, trigger, onClick, mod
       : bell;
 
   return (
-    <button type="button" className="owner-bell" ref={trigger} aria-expanded={open}
-      aria-controls={controls} aria-haspopup={modal ? "dialog" : undefined}
-      aria-label={`Notifications, ${unread} unread`} onClick={onClick}>
+    <button
+      type="button"
+      className="owner-bell"
+      ref={trigger}
+      aria-expanded={open}
+      aria-controls={controls}
+      aria-haspopup={modal ? "dialog" : undefined}
+      aria-label={`Notifications, ${unread} unread`}
+      onClick={onClick}
+    >
       <img src={icon} alt="" />
     </button>
-  )
+  );
 }

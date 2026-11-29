@@ -153,7 +153,7 @@ export default function RegisterFarmerDialog({
                 placeholder={field.placeholder}
                 pattern={
                   field.key === "contact"
-                    ? String.raw`\+?[0-9](?:[\s\-]?[0-9]){6,14}`
+                    ? String.raw`\+?[0-9](?:[\s-]?[0-9]){6,14}`
                     : undefined
                 }
                 value={draft[field.key]}

@@ -214,6 +214,7 @@
 .farmer-history li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 27%;
+  gap: 8px;
   padding: 16px 0 10px;
   min-height: 68px;
   align-content: end;

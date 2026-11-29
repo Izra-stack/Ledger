@@ -1,11 +1,21 @@
 import { useEffect, useRef, useState } from "react";
+import { apiFetch } from "../../api/client";
 import OwnerSidebar from "../../components/layout/OwnerSidebar";
 import SearchField from "../../components/ui/SearchField";
 import StatusFilter from "../../components/ui/StatusFilter";
-import { loadDecisions, loadRequests, storageKey, type Decision } from "../../data/deletionRequests";
+import type { Decision } from "../../data/deletionRequests";
 import closeIcon from "../../assets/icons/Close.svg";
 import "../../styles/OwnerTransactions.css";
 import "../../styles/OwnerDeletionApprovals.css";
+
+type DeletionRequestItem = {
+  id: string;
+  record: string;
+  requester: string;
+  status: "Pending" | "Approved" | "Rejected";
+  reason: string;
+  rejectionReason?: string;
+};
 
 function DecisionDialog({
   record,
@@ -16,10 +26,11 @@ function DecisionDialog({
   record: string;
   action: "approve" | "reject";
   close: () => void;
-  save: (decision: Decision) => void;
+  save: (decision: Decision) => Promise<void>;
 }) {
   const [reason, setReason] = useState("");
   const [reviewing, setReviewing] = useState(false);
+  const [error, setError] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -68,18 +79,26 @@ function DecisionDialog({
       </h2>
       <p id="deletion-description">
         {approving
-          ? `The ${item} will be moved out of active use after approval is connected to the backend.`
+          ? `The ${item} will be removed from active use and its balance/stock effects reversed.`
           : enteringReason
             ? `${record} will stay active.`
-            : `The ${item} stays active. Staff can see your reason once connected to the backend.`}
+            : `The ${item} stays active. Staff can see your reason.`}
       </p>
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (approving) save({ status: "Approved" });
-          else if (enteringReason && reason.trim()) setReviewing(true);
-          else if (reviewing)
-            save({ status: "Rejected", reason: reason.trim() });
+          if (approving) {
+            void save({ status: "Approved" }).catch((err) =>
+              setError(err instanceof Error ? err.message : "Action failed."),
+            );
+          } else if (enteringReason && reason.trim()) {
+            setReviewing(true);
+          } else if (reviewing) {
+            void save({ status: "Rejected", reason: reason.trim() }).catch(
+              (err) =>
+                setError(err instanceof Error ? err.message : "Action failed."),
+            );
+          }
         }}
       >
         {enteringReason && (
@@ -106,6 +125,7 @@ function DecisionDialog({
             <dd>{reason.trim()}</dd>
           </dl>
         )}
+        {error && <p role="alert">{error}</p>}
         <footer>
           <button
             type="button"
@@ -138,40 +158,54 @@ const filterOptions = [
 type RequestStatus = (typeof filterOptions)[number];
 
 export default function OwnerDeletionApprovalsPage() {
-  const [requests] = useState(loadRequests);
-  const [decisions, setDecisions] = useState(loadDecisions);
+  const [requests, setRequests] = useState<DeletionRequestItem[]>([]);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<RequestStatus>("All status");
-  const [selection, setSelection] = useState<string>(requests[0][0]);
+  const [selection, setSelection] = useState("");
   const [action, setAction] = useState<"approve" | "reject">();
   const details = useRef<HTMLElement>(null);
+
+  async function reload(focusId?: string) {
+    try {
+      const res = await apiFetch<{ requests: DeletionRequestItem[] }>(
+        "/api/deletion-requests",
+      );
+      setRequests(res.requests);
+      if (focusId) setSelection(focusId);
+      else if (res.requests[0] && !selection) setSelection(res.requests[0].id);
+    } catch {
+      /* Keep current list. */
+    }
+  }
+
+  useEffect(() => {
+    void reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const term = query.trim().toLowerCase();
   const matches = requests.filter(
-    ([record, requester, initial]) =>
-      (filter === "All status" ||
-        (decisions[record]?.status ?? initial) === filter) &&
-      [record, requester].some((value) => value.toLowerCase().includes(term)),
+    (req) =>
+      (filter === "All status" || req.status === filter) &&
+      [req.record, req.requester].some((value) =>
+        value.toLowerCase().includes(term),
+      ),
   );
-  const selected =
-    matches.find(([record]) => record === selection) ?? matches[0];
-  const decision = selected && decisions[selected[0]];
-  const status = decision?.status ?? selected?.[2];
+  const selected = matches.find((req) => req.id === selection) ?? matches[0];
 
-  function save(nextDecision: Decision) {
-    if (!selected || status !== "Pending") return;
-    const next = { ...decisions, [selected[0]]: nextDecision };
-    setDecisions(next);
-    try {
-      sessionStorage.setItem(storageKey, JSON.stringify(next));
-    } catch {
-      /* Keep the result in this view. */
-    }
+  async function save(nextDecision: Decision) {
+    if (!selected || selected.status !== "Pending") return;
+    await apiFetch(`/api/deletion-requests/${selected.id}/decision`, {
+      method: "POST",
+      body: JSON.stringify(nextDecision),
+    });
     setAction(undefined);
+    await reload(selected.id);
     requestAnimationFrame(() => details.current?.focus());
   }
 
-  function select(record: string) {
-    setSelection(record);
+  function select(id: string) {
+    setSelection(id);
     if (window.matchMedia("(max-width: 1050px)").matches)
       details.current?.focus();
   }
@@ -212,29 +246,25 @@ export default function OwnerDeletionApprovalsPage() {
                 </tr>
               </thead>
               <tbody>
-                {matches.map(([record, requester, initial]) => (
-                  <tr key={record} onClick={() => select(record)}>
+                {matches.map((item) => (
+                  <tr key={item.id} onClick={() => select(item.id)}>
                     <th scope="row">
                       <button
                         type="button"
                         aria-controls="deletion-details"
-                        aria-pressed={selected?.[0] === record}
+                        aria-pressed={selected?.id === item.id}
                         onClick={(event) => {
                           event.stopPropagation();
-                          select(record);
+                          select(item.id);
                         }}
                       >
-                        {record}
+                        {item.record}
                       </button>
                     </th>
-                    <td>{requester}</td>
+                    <td>{item.requester}</td>
                     <td>
-                      <span
-                        data-request-status={
-                          decisions[record]?.status ?? initial
-                        }
-                      >
-                        {decisions[record]?.status ?? initial}
+                      <span data-request-status={item.status}>
+                        {item.status}
                       </span>
                     </td>
                   </tr>
@@ -257,25 +287,27 @@ export default function OwnerDeletionApprovalsPage() {
             <h2 id="deletion-details-title">Request details</h2>
             {selected ? (
               <>
-                <h3>{selected[0]}</h3>
-                <p className="transaction-meta">Requested by {selected[1]}</p>
+                <h3>{selected.record}</h3>
+                <p className="transaction-meta">
+                  Requested by {selected.requester}
+                </p>
                 <dl className="transaction-breakdown">
                   <div>
                     <dt>Reason</dt>
-                    <dd>{selected[3] ?? "No reason recorded."}</dd>
+                    <dd>{selected.reason || "No reason recorded."}</dd>
                   </div>
                   <div>
                     <dt>Status</dt>
-                    <dd aria-live="polite">{status}</dd>
+                    <dd aria-live="polite">{selected.status}</dd>
                   </div>
-                  {decision?.status === "Rejected" && (
+                  {selected.status === "Rejected" && selected.rejectionReason && (
                     <div>
                       <dt>Rejection reason</dt>
-                      <dd>{decision.reason}</dd>
+                      <dd>{selected.rejectionReason}</dd>
                     </div>
                   )}
                 </dl>
-                {status === "Pending" && (
+                {selected.status === "Pending" && (
                   <div className="deletion-actions">
                     <button
                       type="button"
@@ -302,7 +334,7 @@ export default function OwnerDeletionApprovalsPage() {
         </div>
         {selected && action && (
           <DecisionDialog
-            record={selected[0]}
+            record={selected.record}
             action={action}
             close={() => setAction(undefined)}
             save={save}

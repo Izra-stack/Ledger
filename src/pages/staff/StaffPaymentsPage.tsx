@@ -1,16 +1,26 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { apiFetch } from "../../api/client";
 import OwnerSidebar from "../../components/layout/OwnerSidebar";
 import SearchField from "../../components/ui/SearchField";
 import { SalesDialog, Summary } from "../../components/ui/SalesDialog";
-import {
-  loadPaymentHistory,
-  loadTransactions,
-  recordPayment,
-} from "../../data/transactions";
 import "../../styles/OwnerTransactions.css";
 import "../../styles/StaffPayments.css";
 
-type Sale = ReturnType<typeof loadTransactions>[number];
+type Sale = {
+  reference: number;
+  label: string;
+  farmer: string;
+  balance: number;
+};
+
+type PaymentItem = {
+  id: number;
+  reference: number;
+  farmer: string;
+  date: string;
+  cents: number;
+};
+
 const pesos = new Intl.NumberFormat("en-PH", {
   style: "currency",
   currency: "PHP",
@@ -31,7 +41,7 @@ function PaymentFlow({
 }: {
   sale: Sale;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: () => Promise<void>;
 }) {
   const [amount, setAmount] = useState("");
   const [stage, setStage] = useState<"entry" | "review" | "success">("entry");
@@ -43,11 +53,18 @@ function PaymentFlow({
   const before: [string, string] = ["Amount due before payment", money(due)];
   const after: [string, string] = ["Remaining balance", money(remaining)];
 
-  function confirm() {
+  async function confirm() {
     try {
-      recordPayment(sale.reference, paid, due);
+      await apiFetch("/api/payments", {
+        method: "POST",
+        body: JSON.stringify({
+          saleReference: sale.reference,
+          amountCents: paid,
+          expectedDueCents: due,
+        }),
+      });
       setStage("success");
-      onSaved();
+      await onSaved();
     } catch (failure) {
       setError(
         failure instanceof Error
@@ -114,7 +131,11 @@ function PaymentFlow({
             >
               Back
             </button>
-            <button type="button" className="pos-primary" onClick={confirm}>
+            <button
+              type="button"
+              className="pos-primary"
+              onClick={() => void confirm()}
+            >
               Confirm payment
             </button>
           </footer>
@@ -135,11 +156,30 @@ function PaymentFlow({
 }
 
 export default function StaffPaymentsPage() {
-  const [sales, setSales] = useState(loadTransactions);
+  const [sales, setSales] = useState<Sale[]>([]);
+  const [history, setHistory] = useState<PaymentItem[]>([]);
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState<number>();
   const [dialog, setDialog] = useState<"history" | Sale | null>(null);
   const details = useRef<HTMLElement>(null);
+
+  async function reload() {
+    try {
+      const [txRes, payRes] = await Promise.all([
+        apiFetch<{ transactions: Sale[] }>("/api/transactions"),
+        apiFetch<{ payments: PaymentItem[] }>("/api/payments"),
+      ]);
+      setSales(txRes.transactions);
+      setHistory(payRes.payments);
+    } catch {
+      /* Keep current list on transient error. */
+    }
+  }
+
+  useEffect(() => {
+    void reload();
+  }, []);
+
   const term = query.trim().toLowerCase();
   const outstanding = sales.filter(
     (sale) =>
@@ -274,9 +314,9 @@ export default function StaffPaymentsPage() {
             onClose={closeDialog}
           >
             <Summary
-              rows={loadPaymentHistory().map((payment) => [
+              rows={history.map((payment) => [
                 `${formatDate.format(new Date(payment.date))} · Payment #${payment.id}`,
-                `${sales.find((sale) => sale.reference === payment.reference)?.farmer ?? "Unknown farmer"} · Sale #${payment.reference} · ${money(payment.cents)}`,
+                `${payment.farmer} · Sale #${payment.reference} · ${money(payment.cents)}`,
               ])}
             />
           </SalesDialog>
@@ -285,7 +325,7 @@ export default function StaffPaymentsPage() {
           <PaymentFlow
             sale={dialog}
             onClose={closeDialog}
-            onSaved={() => setSales(loadTransactions())}
+            onSaved={reload}
           />
         )}
       </main>

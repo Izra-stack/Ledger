@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+import { apiFetch } from "../../api/client";
 import "../../styles/StaffSales.css";
 import OwnerSidebar from "../../components/layout/OwnerSidebar";
 import { pesos } from "../../data/ownerDashboard";
@@ -13,14 +15,30 @@ const actions = [
     "/staff/cash-assistance",
   ],
 ];
-const activity = [
-  { name: "Sale #1042", amount: 2000 },
-  { name: "Payment #228", amount: 750 },
-  { name: "Expense #032", amount: 450 },
-  { name: "Cash assistance", amount: 1000 },
-];
+
+type StaffDashboardData = {
+  activity: { name: string; amount: number }[];
+  alerts: { name: string; alert: string }[];
+};
 
 export default function StaffDashboardPage() {
+  const [data, setData] = useState<StaffDashboardData>({
+    activity: [],
+    alerts: [],
+  });
+
+  useEffect(() => {
+    let active = true;
+    apiFetch<StaffDashboardData>("/api/staff/dashboard")
+      .then((res) => {
+        if (active) setData(res);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   return (
     <div className="owner-dashboard">
       <OwnerSidebar role="staff" />
@@ -76,8 +94,8 @@ export default function StaffDashboardPage() {
                 </tr>
               </thead>
               <tbody>
-                {activity.map((entry) => (
-                  <tr key={entry.name}>
+                {data.activity.map((entry, idx) => (
+                  <tr key={`${entry.name}-${idx}`}>
                     <th scope="row">{entry.name}</th>
                     <td>{pesos(entry.amount)}</td>
                   </tr>
@@ -91,14 +109,18 @@ export default function StaffDashboardPage() {
           >
             <h2 id="staff-alerts-heading">Inventory alerts</h2>
             <dl>
-              <div>
-                <dt>Palay seed</dt>
-                <dd>Low stock</dd>
-              </div>
-              <div>
-                <dt>Fertilizer</dt>
-                <dd>Nearing expiry</dd>
-              </div>
+              {data.alerts.map((item) => (
+                <div key={item.name}>
+                  <dt>{item.name}</dt>
+                  <dd>{item.alert}</dd>
+                </div>
+              ))}
+              {!data.alerts.length && (
+                <div>
+                  <dt>Status</dt>
+                  <dd>All stock levels healthy</dd>
+                </div>
+              )}
             </dl>
           </aside>
         </div>

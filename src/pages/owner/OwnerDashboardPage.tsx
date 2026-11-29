@@ -1,15 +1,21 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
+import { apiFetch } from "../../api/client";
 import OwnerSidebar from "../../components/layout/OwnerSidebar";
 import OwnerNotifications from "../../components/layout/OwnerNotifications";
-import {
-  pesos,
-  reviewItems,
-  summary,
-  totalCollected,
-  weeklyCollections,
-} from "../../data/ownerDashboard";
+import { pesos } from "../../data/ownerDashboard";
 
-function NeedsReview() {
+type DashboardData = {
+  summary: { name: string; amount: number }[];
+  totalCollected: number;
+  weeklyCollections: number[];
+  reviewItems: { id: string; title: string; status: string; entries: string[] }[];
+};
+
+function NeedsReview({
+  reviewItems,
+}: {
+  reviewItems: DashboardData["reviewItems"];
+}) {
   const [expanded, setExpanded] = useState<string | null>(null);
   return (
     <section
@@ -33,6 +39,7 @@ function NeedsReview() {
                 <td className={item.id}>{item.status}</td>
                 <td>
                   <button
+                    type="button"
                     className="owner-disclosure"
                     aria-expanded={expanded === item.id}
                     aria-controls={item.id}
@@ -47,11 +54,15 @@ function NeedsReview() {
               </tr>
               <tr id={item.id} hidden={expanded !== item.id}>
                 <td colSpan={3}>
-                  <ul>
-                    {item.entries.map((entry) => (
-                      <li key={entry}>{entry}</li>
-                    ))}
-                  </ul>
+                  {item.entries.length ? (
+                    <ul>
+                      {item.entries.map((entry) => (
+                        <li key={entry}>{entry}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p>No items requiring review.</p>
+                  )}
                 </td>
               </tr>
             </Fragment>
@@ -62,10 +73,16 @@ function NeedsReview() {
   );
 }
 
-function CollectionsChart() {
+function CollectionsChart({
+  totalCollected,
+  weeklyCollections,
+}: {
+  totalCollected: number;
+  weeklyCollections: number[];
+}) {
   const step = Math.max(
     2000,
-    Math.ceil(Math.max(...weeklyCollections) / 5 / 1000) * 1000,
+    Math.ceil(Math.max(0, ...weeklyCollections) / 5 / 1000) * 1000,
   );
   const maximum = step * 5;
   return (
@@ -106,6 +123,32 @@ function CollectionsChart() {
 }
 
 export default function OwnerDashboardPage() {
+  const [data, setData] = useState<DashboardData>({
+    summary: [
+      { name: "Collections", amount: 0 },
+      { name: "Outstanding balances", amount: 0 },
+      { name: "Expenses", amount: 0 },
+    ],
+    totalCollected: 0,
+    weeklyCollections: [0, 0, 0, 0],
+    reviewItems: [
+      { id: "deletion-requests", title: "Deletion requests", status: "0 pending", entries: [] },
+      { id: "stock-alerts", title: "Stock alerts", status: "0 products", entries: [] },
+    ],
+  });
+
+  useEffect(() => {
+    let active = true;
+    apiFetch<DashboardData>("/api/owner/dashboard")
+      .then((res) => {
+        if (active) setData(res);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   return (
     <div className="owner-dashboard">
       <OwnerSidebar />
@@ -115,15 +158,18 @@ export default function OwnerDashboardPage() {
           <OwnerNotifications />
         </header>
         <div className="owner-stats">
-          {summary.map((item) => (
+          {data.summary.map((item) => (
             <div className="owner-stat" key={item.name}>
               <span>{item.name}</span>
               <strong>{pesos(item.amount)}</strong>
             </div>
           ))}
         </div>
-        <NeedsReview />
-        <CollectionsChart />
+        <NeedsReview reviewItems={data.reviewItems} />
+        <CollectionsChart
+          totalCollected={data.totalCollected}
+          weeklyCollections={data.weeklyCollections}
+        />
       </main>
     </div>
   );

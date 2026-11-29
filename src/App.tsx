@@ -1,7 +1,9 @@
-import StaffDataImportPage from "./pages/staff/StaffDataImportPage";
-import StaffDeletionRequestsPage from "./pages/staff/StaffDeletionRequestsPage";
+import { useEffect, useState } from "react";
 import "@fontsource/inter/latin-600.css";
 import "./styles/OwnerDashboard.css";
+import { apiFetch, type AuthUser } from "./api/client";
+import StaffDataImportPage from "./pages/staff/StaffDataImportPage";
+import StaffDeletionRequestsPage from "./pages/staff/StaffDeletionRequestsPage";
 import FarmerRecordsPage from "./pages/shared/FarmerRecordsPage";
 import OwnerInventoryPage from "./pages/owner/OwnerInventoryPage";
 import OwnerTransactionsPage from "./pages/owner/OwnerTransactionsPage";
@@ -14,13 +16,54 @@ import OwnerAuditLogsPage from "./pages/owner/OwnerAuditLogsPage";
 import StaffDashboardPage from "./pages/staff/StaffDashboardPage";
 import StaffInventoryPage from "./pages/staff/StaffInventoryPage";
 import StaffSalesPage from "./pages/staff/StaffSalesPage";
-import StaffPaymentsPage from './pages/staff/StaffPaymentsPage';
+import StaffPaymentsPage from "./pages/staff/StaffPaymentsPage";
 import StaffCashAssistancePage from "./pages/staff/StaffCashAssistancePage";
 import LoginPage from "./pages/LoginPage";
 import OwnerDashboardPage from "./pages/owner/OwnerDashboardPage";
 
 export default function App() {
   const path = window.location.pathname.replace(/\/$/, "");
+  const [user, setUser] = useState<AuthUser | null | undefined>(undefined);
+
+  useEffect(() => {
+    let active = true;
+    apiFetch<{ user: AuthUser }>("/api/auth/me")
+      .then((res) => {
+        if (active) setUser(res.user);
+      })
+      .catch(() => {
+        if (active) setUser(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (user === undefined) {
+    return null;
+  }
+
+  if (!user) {
+    if (path !== "" && path !== "/") {
+      window.history.replaceState(null, "", "/");
+    }
+    return <LoginPage onLogin={setUser} />;
+  }
+
+  if (path === "" || path === "/") {
+    window.history.replaceState(null, "", `/${user.role}/dashboard`);
+    return user.role === "owner" ? <OwnerDashboardPage /> : <StaffDashboardPage />;
+  }
+
+  if (path.startsWith("/owner") && user.role !== "owner") {
+    window.history.replaceState(null, "", "/staff/dashboard");
+    return <StaffDashboardPage />;
+  }
+  if (path.startsWith("/staff") && user.role !== "staff") {
+    window.history.replaceState(null, "", "/owner/dashboard");
+    return <OwnerDashboardPage />;
+  }
+
   if (path === "/staff/data-import") return <StaffDataImportPage />;
   if (path === "/staff/deletion-requests") return <StaffDeletionRequestsPage />;
   if (path === "/staff/dashboard") return <StaffDashboardPage />;
@@ -40,5 +83,6 @@ export default function App() {
   if (path === "/staff/sales") return <StaffSalesPage />;
   if (path === "/staff/inventory") return <StaffInventoryPage />;
   if (path === "/staff/farmers") return <FarmerRecordsPage role="staff" />;
-  return path === "/owner/dashboard" ? <OwnerDashboardPage /> : <LoginPage />;
+
+  return user.role === "owner" ? <OwnerDashboardPage /> : <StaffDashboardPage />;
 }

@@ -1,70 +1,39 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { apiFetch } from "../../api/client";
 import DateFilter from "../../components/ui/DateFilter";
 import OwnerSidebar from "../../components/layout/OwnerSidebar";
 import SearchField from "../../components/ui/SearchField";
 import "../../styles/OwnerTransactions.css";
 import "../../styles/OwnerAuditLogs.css";
 
-const dateForDay = (day: number) => `2026-11-${String(day).padStart(2, "0")}`;
-
-const activities = [
-  { day: 23, user: "Mojo", action: "Requested deletion", record: "Sale #1042" },
-  { day: 22, user: "Owner", action: "Updated threshold", record: "Palay seed" },
-  {
-    day: 21,
-    user: "Rex Orange",
-    action: "Requested deletion",
-    record: "Sale #1038",
-  },
-  {
-    day: 20,
-    user: "Niki Niki",
-    action: "Requested deletion",
-    record: "Sale #1036",
-  },
-  {
-    day: 19,
-    user: "Luke Chiang",
-    action: "Requested deletion",
-    record: "Payment #218",
-  },
-  {
-    day: 18,
-    user: "Rini Rini",
-    action: "Requested deletion",
-    record: "Expense #029",
-  },
-  {
-    day: 17,
-    user: "Jeff Bernat",
-    action: "Requested deletion",
-    record: "Sale #1032",
-  },
-  {
-    day: 16,
-    user: "Bruno Major",
-    action: "Requested deletion",
-    record: "Payment #213",
-  },
-  {
-    day: 15,
-    user: "Anthony Ong",
-    action: "Requested deletion",
-    record: "Sale #1030",
-  },
-];
+type AuditLog = {
+  id: string;
+  date_iso: string;
+  date_display: string;
+  user: string;
+  action: string;
+  record: string;
+};
 
 export default function OwnerAuditLogsPage() {
+  const [logs, setLogs] = useState<AuditLog[]>([]);
   const [query, setQuery] = useState("");
   const [date, setDate] = useState("");
-  const term = query.trim().toLowerCase();
-  const results = activities.filter(
-    ({ day, user, action, record }) =>
-      (!date || dateForDay(day) === date) &&
-      [user, action, record].some((value) =>
-        value.toLowerCase().includes(term),
-      ),
-  );
+
+  useEffect(() => {
+    let active = true;
+    const params = new URLSearchParams();
+    if (query.trim()) params.set("q", query.trim());
+    if (date) params.set("date", date);
+    apiFetch<{ logs: AuditLog[] }>(`/api/audit-logs?${params.toString()}`)
+      .then((res) => {
+        if (active) setLogs(res.logs);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [query, date]);
 
   return (
     <div className="owner-dashboard">
@@ -107,20 +76,20 @@ export default function OwnerAuditLogsPage() {
                 </tr>
               </thead>
               <tbody>
-                {results.map(({ day, user, action, record }) => (
-                  <tr key={day}>
+                {logs.map((entry) => (
+                  <tr key={entry.id}>
                     <td>
-                      <time dateTime={dateForDay(day)}>{day} Nov</time>
+                      <time dateTime={entry.date_iso}>{entry.date_display}</time>
                     </td>
-                    <td>{user}</td>
-                    <td>{action}</td>
-                    <td>{record}</td>
+                    <td>{entry.user}</td>
+                    <td>{entry.action}</td>
+                    <td>{entry.record}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          {results.length === 0 && (
+          {logs.length === 0 && (
             <p className="transaction-empty" role="status">
               No activity matches the current filters.
             </p>

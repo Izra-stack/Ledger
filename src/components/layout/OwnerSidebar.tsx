@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { apiFetch } from "../../api/client";
 import logo from "../../assets/logo/agriledger-logo.svg";
 import dashboard from "../../assets/icons/dashboard.svg";
 import farmers from "../../assets/icons/farmers.svg";
@@ -53,7 +54,21 @@ export default function OwnerSidebar({
   activePage?: "dashboard" | "farmers" | "inventory" | "transactions" | "reports" | "stock-alerts" | "expenses" | "staff" | "deletion-approvals" | "audit-logs" | "deletion-requests" | "sales" | "cash-assistance" | "payments" | "data-import";
 }) {
   const [open, setOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const navigationTitle = role === "staff" ? "Staff" : "Owner";
+
+  useEffect(() => {
+    if (!open) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpen(false);
+        menuButton.current?.focus();
+      }
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [open]);
+
   return (
     <aside className="owner-sidebar">
       <div className="owner-brand">
@@ -61,6 +76,8 @@ export default function OwnerSidebar({
         <span>AgriLedger</span>
       </div>
       <button
+        ref={menuButton}
+        type="button"
         className="owner-mobile-menu"
         aria-controls="owner-navigation"
         aria-expanded={open}
@@ -118,7 +135,16 @@ export default function OwnerSidebar({
           </div>
         ))}
         <div className="owner-signout">
-          <a className="owner-nav-item" href="/">
+          <a
+            className="owner-nav-item"
+            href="/"
+            onClick={(event) => {
+              event.preventDefault();
+              void apiFetch("/api/auth/logout", { method: "POST" }).finally(() => {
+                window.location.assign("/");
+              });
+            }}
+          >
             <img src={logout} alt="" />
             Sign out
           </a>

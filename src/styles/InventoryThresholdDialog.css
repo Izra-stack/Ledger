@@ -1,6 +1,7 @@
 .threshold-dialog {
   width: min(560px, calc(100% - 32px));
   max-height: calc(100dvh - 32px);
+  overflow: hidden auto;
   padding: 26px 27px 30px;
   border: 1px solid var(--line);
   border-radius: 18px;
@@ -168,8 +169,10 @@
 }
 .threshold-summary div {
   min-height: 41px;
+  padding-block: 6px;
   display: grid;
   grid-template-columns: 58% 42%;
+  gap: 8px;
   align-items: center;
 }
 .threshold-summary div + div {

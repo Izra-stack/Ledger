@@ -1,44 +1,19 @@
 import { useEffect, useRef, useState } from "react";
+import { apiFetch } from "../../api/client";
 import OwnerSidebar from "../../components/layout/OwnerSidebar";
 import SearchField from "../../components/ui/SearchField";
 import closeIcon from "../../assets/icons/Close.svg";
-import { loadInventory, loadThresholds, productId } from "../../data/inventory";
+import type { InventoryProduct } from "../../data/inventory";
 import "../../styles/OwnerTransactions.css";
 import "../../styles/OwnerStockAlerts.css";
 
-function getAlerts() {
-  const thresholds = loadThresholds();
-  return loadInventory().flatMap((product) => {
-    const threshold = thresholds[productId(product)] ?? product.threshold;
-    // These expiry flags reproduce the sample alerts shown in the design.
-    const nearingExpiry = ["FT-002", "TS-006"].includes(productId(product));
-    const low = product.onHand <= threshold;
-    return [
-      ...(low
-        ? [
-            {
-              product,
-              threshold,
-              type: "Low stock",
-              detail: `${product.onHand} of ${threshold} ${product.unit}`,
-            },
-          ]
-        : []),
-      ...(nearingExpiry
-        ? [
-            {
-              product,
-              threshold,
-              type: "Nearing expiry",
-              detail: product.expiry,
-            },
-          ]
-        : []),
-    ];
-  });
-}
+type StockAlert = {
+  product: InventoryProduct;
+  threshold: number;
+  type: "Low stock" | "Nearing expiry";
+  detail: string;
+};
 
-type StockAlert = ReturnType<typeof getAlerts>[number];
 const alertKey = (alert: StockAlert) => `${alert.product.code}:${alert.type}`;
 
 function ProductDetails({
@@ -116,11 +91,24 @@ function ProductDetails({
 }
 
 export default function OwnerStockAlertsPage() {
-  const [alerts] = useState(getAlerts);
+  const [alerts, setAlerts] = useState<StockAlert[]>([]);
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState("");
   const [openAlert, setOpenAlert] = useState<StockAlert>();
   const details = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    apiFetch<{ alerts: StockAlert[] }>("/api/stock-alerts")
+      .then((res) => {
+        if (active) setAlerts(res.alerts);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const term = query.trim().toLowerCase();
   const results = alerts.filter((alert) =>
     [alert.product.name, alert.type].some((value) =>

@@ -1,14 +1,9 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { apiFetch } from "../../api/client";
 import OwnerSidebar from "../../components/layout/OwnerSidebar";
 import SearchField from "../../components/ui/SearchField";
 import { SalesDialog, Summary } from "../../components/ui/SalesDialog";
-import {
-  expenseDate,
-  loadExpenses,
-  recordExpense,
-  validExpense,
-  type Expense,
-} from "../../data/expenses";
+import { expenseDate, validExpense, type Expense } from "../../data/expenses";
 import { pesos } from "../../data/ownerDashboard";
 import "../../styles/OwnerTransactions.css";
 import "../../styles/OwnerBusinessExpenses.css";
@@ -32,11 +27,23 @@ function RecordExpenseDialog({
   const [error, setError] = useState("");
   const fields = { description, amount: Number(amount), date };
 
-  function confirm() {
+  async function confirm() {
     try {
-      saved(recordExpense(fields));
-    } catch {
-      setError("Could not save the expense. Please try again.");
+      const res = await apiFetch<{ expense: Expense }>("/api/expenses", {
+        method: "POST",
+        body: JSON.stringify({
+          description: description.trim(),
+          amount: Number(amount),
+          date,
+        }),
+      });
+      saved(res.expense);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not save the expense. Please try again.",
+      );
     }
   }
 
@@ -74,7 +81,11 @@ function RecordExpenseDialog({
             >
               Back
             </button>
-            <button className="pos-primary" type="button" onClick={confirm}>
+            <button
+              className="pos-primary"
+              type="button"
+              onClick={() => void confirm()}
+            >
               Confirm expense
             </button>
           </footer>
@@ -137,11 +148,29 @@ export default function BusinessExpensesPage({
   role?: "owner" | "staff";
 }) {
   const staff = role === "staff";
-  const [expenses, setExpenses] = useState(loadExpenses);
+  const [expenses, setExpenses] = useState<Expense[]>([]);
   const [recording, setRecording] = useState(false);
   const [query, setQuery] = useState("");
-  const [selection, setSelection] = useState(expenses[0].reference);
+  const [selection, setSelection] = useState("");
   const details = useRef<HTMLElement>(null);
+
+  async function loadAll(focusRef?: string) {
+    try {
+      const res = await apiFetch<{ expenses: Expense[] }>("/api/expenses");
+      setExpenses(res.expenses);
+      if (focusRef) setSelection(focusRef);
+      else if (res.expenses[0] && !selection)
+        setSelection(res.expenses[0].reference);
+    } catch {
+      /* Keep current list if fetch fails. */
+    }
+  }
+
+  useEffect(() => {
+    void loadAll();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const term = query.trim().toLowerCase();
   const results = expenses.filter((expense) =>
     [expense.description, expense.date, expenseDate(expense.date)].some(
@@ -284,10 +313,9 @@ export default function BusinessExpensesPage({
           <RecordExpenseDialog
             close={() => setRecording(false)}
             saved={(expense) => {
-              setExpenses(loadExpenses());
               setQuery("");
-              setSelection(expense.reference);
               setRecording(false);
+              void loadAll(expense.reference);
             }}
           />
         )}

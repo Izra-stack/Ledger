@@ -1,20 +1,12 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { apiFetch } from "../../api/client";
 import OwnerSidebar from "../../components/layout/OwnerSidebar";
 import SearchField from "../../components/ui/SearchField";
 import RegisterFarmerDialog from "../../components/farmers/RegisterFarmerDialog";
 import { SalesDialog, Summary } from "../../components/ui/SalesDialog";
-import { loadFarmers, saveRegistration } from "../../data/farmers";
-import {
-  loadInventory,
-  productId,
-  searchInventory,
-  type InventoryProduct,
-} from "../../data/inventory";
-import {
-  completeSale,
-  type CartItem,
-  type SaleReceipt,
-} from "../../data/transactions";
+import type { Farmer } from "../../data/farmers";
+import { productId, searchInventory, type InventoryProduct } from "../../data/inventory";
+import type { CartItem, SaleReceipt } from "../../data/transactions";
 import "../../styles/OwnerFarmerRecords.css";
 import "../../styles/OwnerTransactions.css";
 import "../../styles/StaffSales.css";
@@ -45,8 +37,8 @@ const statusOf = (paid: number, total: number) =>
       : "Partially paid";
 
 export default function StaffSalesPage() {
-  const [products, setProducts] = useState(loadInventory);
-  const [farmers, setFarmers] = useState(loadFarmers);
+  const [products, setProducts] = useState<InventoryProduct[]>([]);
+  const [farmers, setFarmers] = useState<Farmer[]>([]);
   const [farmerId, setFarmerId] = useState("");
   const [candidate, setCandidate] = useState("");
   const [productQuery, setProductQuery] = useState("");
@@ -59,6 +51,24 @@ export default function StaffSalesPage() {
   const [receipt, setReceipt] = useState<SaleReceipt>();
   const [error, setError] = useState("");
   const checkout = useRef<HTMLButtonElement>(null);
+
+  async function reloadData() {
+    try {
+      const [prodRes, farmerRes] = await Promise.all([
+        apiFetch<{ products: InventoryProduct[] }>("/api/products"),
+        apiFetch<{ farmers: Farmer[] }>("/api/farmers"),
+      ]);
+      setProducts(prodRes.products);
+      setFarmers(farmerRes.farmers);
+    } catch {
+      /* Keep current view on transient fetch error. */
+    }
+  }
+
+  useEffect(() => {
+    void reloadData();
+  }, []);
+
   const farmer = farmers.find((record) => record.id === farmerId);
   const lines: CartItem[] = products.flatMap((product) => {
     const id = productId(product);
@@ -122,12 +132,22 @@ export default function StaffSalesPage() {
     setStep("farmer");
   }
 
-  function finishSale() {
+  async function finishSale() {
     if (!farmer || !lines.length) return;
     try {
-      const result = completeSale(farmer, lines, paid);
-      setReceipt(result);
-      setProducts(loadInventory());
+      const res = await apiFetch<{ receipt: SaleReceipt }>("/api/sales", {
+        method: "POST",
+        body: JSON.stringify({
+          farmerId: farmer.id,
+          items: lines.map((line) => ({
+            productId: line.id,
+            quantity: line.quantity,
+          })),
+          paidCents: paid,
+        }),
+      });
+      setReceipt(res.receipt);
+      await reloadData();
       setStep("receipt");
     } catch (failure) {
       setError(
@@ -404,10 +424,14 @@ export default function StaffSalesPage() {
             onClose={() => setStep("farmer")}
             onUseExisting={chooseFarmer}
             onSave={(fields) => {
-              const record = saveRegistration(fields);
-              setFarmers(loadFarmers());
-              chooseFarmer(record.id);
-              requestAnimationFrame(() => checkout.current?.focus());
+              void apiFetch<{ farmer: Farmer }>("/api/farmers", {
+                method: "POST",
+                body: JSON.stringify(fields),
+              }).then(async (res) => {
+                await reloadData();
+                chooseFarmer(res.farmer.id);
+                requestAnimationFrame(() => checkout.current?.focus());
+              });
             }}
           />
         )}
@@ -477,7 +501,7 @@ export default function StaffSalesPage() {
                   <button
                     type="button"
                     className="pos-primary"
-                    onClick={finishSale}
+                    onClick={() => void finishSale()}
                   >
                     {status === "On credit"
                       ? "Complete credit sale"

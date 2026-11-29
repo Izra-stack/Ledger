@@ -1,18 +1,8 @@
-import {
-  loadRecordedPayments,
-  loadTransactions,
-} from "../../data/transactions";
-import { loadSaleReceipts } from "../../data/inventory";
 import { useEffect, useRef, useState } from "react";
+import { apiFetch } from "../../api/client";
 import OwnerSidebar from "../../components/layout/OwnerSidebar";
 import RegisterFarmerDialog from "../../components/farmers/RegisterFarmerDialog";
-import {
-  loadRegistrations,
-  registrationKey,
-  sampleFarmers,
-  type Farmer,
-  type Registration,
-} from "../../data/farmers";
+import type { Farmer, Registration } from "../../data/farmers";
 import { pesos } from "../../data/ownerDashboard";
 import addIcon from "../../assets/icons/add.svg";
 import SearchField from "../../components/ui/SearchField";
@@ -38,8 +28,8 @@ function Profile({ farmer, onEdit }: { farmer: Farmer; onEdit: () => void }) {
         <h3>Transaction history</h3>
         {farmer.history.length ? (
           <ul>
-            {farmer.history.map((entry) => (
-              <li key={entry.label}>
+            {farmer.history.map((entry, idx) => (
+              <li key={`${entry.label}-${idx}`}>
                 <span>
                   {entry.label}
                   <small>{entry.date}</small>
@@ -64,72 +54,28 @@ export default function FarmerRecordsPage({
 }: {
   role: "owner" | "staff";
 }) {
-  const [registered, setRegistered] = useState(loadRegistrations);
+  const [farmers, setFarmers] = useState<Farmer[]>([]);
   const [query, setQuery] = useState("");
-  const [selectedId, setSelectedId] = useState(sampleFarmers[0].id);
+  const [selectedId, setSelectedId] = useState("");
   const [dialog, setDialog] = useState<"register" | Farmer | null>(null);
   const profile = useRef<HTMLElement>(null);
-  const sampleIds = new Set(sampleFarmers.map((farmer) => farmer.id));
-  const savedRecords = new Map(registered.map((farmer) => [farmer.id, farmer]));
-  const [sales] = useState(loadSaleReceipts);
-  const [payments] = useState(() => {
-    const farmerBySale = new Map(
-      loadTransactions().map((sale) => [sale.reference, sale.farmerId]),
-    );
-    return loadRecordedPayments().map((payment) => ({
-      ...payment,
-      farmerId: farmerBySale.get(payment.reference),
-    }));
-  });
-  const farmers: Farmer[] = [
-    ...registered
-      .filter((farmer) => !sampleIds.has(farmer.id))
-      .map((farmer) => ({ ...farmer, outstanding: 0, history: [] })),
-    ...sampleFarmers.map((farmer) => ({
-      ...farmer,
-      ...savedRecords.get(farmer.id),
-    })),
-  ].map((farmer) => {
-    const receipts = sales.filter((receipt) => receipt.farmerId === farmer.id);
-    const followUps = payments.filter(
-      (payment) => payment.farmerId === farmer.id,
-    );
-    return {
-      ...farmer,
-      outstanding:
-        (Math.round(farmer.outstanding * 100) +
-          receipts.reduce(
-            (total, receipt) => total + receipt.total - receipt.paid,
-            0,
-          ) -
-          followUps.reduce((total, payment) => total + payment.cents, 0)) /
-        100,
-      history: [
-        ...followUps.map((payment) => ({
-          label: `Payment #${payment.id}`,
-          date: payment.date,
-          amount: -payment.cents / 100,
-        })),
-        ...receipts.flatMap((receipt) => [
-          {
-            label: `Sale #${receipt.reference}`,
-            date: receipt.date,
-            amount: receipt.total / 100,
-          },
-          ...(receipt.paid
-            ? [
-                {
-                  label: `Payment for sale #${receipt.reference}`,
-                  date: receipt.date,
-                  amount: -receipt.paid / 100,
-                },
-              ]
-            : []),
-        ]),
-        ...farmer.history,
-      ],
-    };
-  });
+
+  async function reloadFarmers(focusId?: string) {
+    try {
+      const res = await apiFetch<{ farmers: Farmer[] }>("/api/farmers");
+      setFarmers(res.farmers);
+      if (focusId) setSelectedId(focusId);
+      else if (res.farmers[0] && !selectedId) setSelectedId(res.farmers[0].id);
+    } catch {
+      /* Keep current view on transient fetch failure. */
+    }
+  }
+
+  useEffect(() => {
+    void reloadFarmers();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const term = query.trim().toLowerCase();
   const normalizePhone = (value: string) =>
     value.toLowerCase().replace(/[\s()+-]/g, "");
@@ -141,18 +87,24 @@ export default function FarmerRecordsPage({
   );
   const selected = results.find((f) => f.id === selectedId) ?? results[0];
 
-  useEffect(() => {
-    try {
-      sessionStorage.setItem(registrationKey, JSON.stringify(registered));
-    } catch {
-      /* Keep the preview usable in memory. */
+  async function saveFarmer(fields: Registration, id?: string) {
+    if (id) {
+      await apiFetch<{ farmer: Farmer }>(`/api/farmers/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(fields),
+      });
+      setQuery("");
+      setDialog(null);
+      await reloadFarmers(id);
+    } else {
+      const res = await apiFetch<{ farmer: Farmer }>("/api/farmers", {
+        method: "POST",
+        body: JSON.stringify(fields),
+      });
+      setQuery("");
+      setDialog(null);
+      await reloadFarmers(res.farmer.id);
     }
-  }, [registered]);
-
-  function saveFarmer(fields: Registration, id: string = crypto.randomUUID()) {
-    const farmer = { id, ...fields };
-    setRegistered((rows) => [farmer, ...rows.filter((row) => row.id !== id)]);
-    showFarmer(id);
   }
 
   function showFarmer(id: string) {
@@ -174,6 +126,7 @@ export default function FarmerRecordsPage({
         <header className="owner-heading farmers-heading">
           <h1>Farmer Records</h1>
           <button
+            type="button"
             className="register-trigger"
             onClick={() => setDialog("register")}
           >
@@ -211,6 +164,7 @@ export default function FarmerRecordsPage({
                       <td>₱{farmer.outstanding}</td>
                       <td>
                         <button
+                          type="button"
                           aria-label={`View profile for ${farmer.name}`}
                           aria-controls="selected-farmer"
                           aria-pressed={selected?.id === farmer.id}
@@ -257,7 +211,7 @@ export default function FarmerRecordsPage({
             farmer={dialog === "register" ? undefined : dialog}
             farmers={farmers}
             onClose={() => setDialog(null)}
-            onSave={saveFarmer}
+            onSave={(fields, id) => void saveFarmer(fields, id)}
             onUseExisting={showFarmer}
           />
         )}

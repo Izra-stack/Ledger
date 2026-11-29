@@ -2,17 +2,39 @@ import { useState, type FormEvent } from "react";
 import logo from "../assets/logo/agriledger-logo.svg";
 import openIcon from "../assets/icons/open.svg";
 import hideIcon from "../assets/icons/hide.svg";
+import { apiFetch, type AuthUser } from "../api/client";
 import "../styles/LoginPage.css";
 
-export default function LoginPage() {
+export default function LoginPage({
+  onLogin,
+}: {
+  onLogin?: (user: AuthUser) => void;
+}) {
   const [passwordVisible, setPasswordVisible] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setMessage(
-      "Sign-in will be available once the account service is connected.",
-    );
+    if (busy) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      const { user } = await apiFetch<{ user: AuthUser }>("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+      });
+      onLogin?.(user);
+      window.location.assign(`/${user.role}/dashboard`);
+    } catch (err) {
+      setMessage(
+        err instanceof Error ? err.message : "Could not sign in. Please try again.",
+      );
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -38,13 +60,20 @@ export default function LoginPage() {
         <form
           className="login-form"
           aria-labelledby="login-title"
-          onSubmit={handleSubmit}
+          onSubmit={(event) => void handleSubmit(event)}
           onChange={() => setMessage("")}
         >
           <h1 id="login-title">Sign in</h1>
           <label className="login-field">
             Email
-            <input type="email" name="email" autoComplete="username" required />
+            <input
+              type="email"
+              name="email"
+              autoComplete="username"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              required
+            />
           </label>
           <div className="login-field">
             <label htmlFor="login-password">Password</label>
@@ -54,6 +83,8 @@ export default function LoginPage() {
                 type={passwordVisible ? "text" : "password"}
                 name="password"
                 autoComplete="current-password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
                 required
               />
               <button
@@ -67,7 +98,9 @@ export default function LoginPage() {
               </button>
             </div>
           </div>
-          <button type="submit">Sign in</button>
+          <button type="submit" disabled={busy}>
+            {busy ? "Signing in…" : "Sign in"}
+          </button>
           <p className="login-status" role="status">
             {message}
           </p>

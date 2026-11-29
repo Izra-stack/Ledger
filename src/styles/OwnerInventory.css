@@ -148,6 +148,7 @@
   margin: 0;
   font-size: 24px;
   line-height: 31px;
+  overflow-wrap: anywhere;
 }
 .inventory-product-name .stock-status {
   display: inline-flex;
@@ -180,6 +181,7 @@
   font-size: 25px;
   font-weight: 700;
   color: var(--green);
+  overflow-wrap: anywhere;
 }
 .inventory-expiry {
   margin: 0 0 18px;

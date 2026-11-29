@@ -33,6 +33,7 @@
 }
 .report-breakdown :is(th, td) {
   padding: 0 15px;
+  overflow-wrap: anywhere;
 }
 .report-breakdown thead th {
   height: 38px;

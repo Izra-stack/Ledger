@@ -150,6 +150,7 @@
   font-size: 16px;
   font-weight: 600;
   line-height: 21px;
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 1050px) {

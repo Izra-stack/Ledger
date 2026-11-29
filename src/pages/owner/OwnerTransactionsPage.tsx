@@ -1,9 +1,22 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { apiFetch } from "../../api/client";
 import OwnerSidebar from "../../components/layout/OwnerSidebar";
 import SearchField from "../../components/ui/SearchField";
 import { pesos } from "../../data/ownerDashboard";
-import { loadTransactions } from "../../data/transactions";
 import "../../styles/OwnerTransactions.css";
+
+type Transaction = {
+  id: string;
+  reference: number;
+  label: string;
+  farmerId: string;
+  farmer: string;
+  date: string;
+  amount: number;
+  paymentsReceived: number;
+  balance: number;
+  items?: string;
+};
 
 const shortDate = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
@@ -18,12 +31,26 @@ const fullDate = new Intl.DateTimeFormat("en-GB", {
 });
 
 export default function OwnerTransactionsPage() {
-  const [transactions] = useState(loadTransactions);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [query, setQuery] = useState("");
-  const [selectedReference, setSelectedReference] = useState(
-    transactions[0].reference,
-  );
+  const [selectedReference, setSelectedReference] = useState<number>();
   const details = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    apiFetch<{ transactions: Transaction[] }>("/api/transactions")
+      .then((res) => {
+        if (active) {
+          setTransactions(res.transactions);
+          if (res.transactions[0]) setSelectedReference(res.transactions[0].reference);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const term = query.trim().toLowerCase();
   const results = transactions.filter(
     (transaction) =>

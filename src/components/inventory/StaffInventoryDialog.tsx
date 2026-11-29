@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { apiFetch } from '../../api/client'
 import closeIcon from '../../assets/icons/Close.svg'
 import { displayInventoryDate, productId, type InventoryProduct } from '../../data/inventory'
 
@@ -11,12 +12,12 @@ export type InventoryAction = 'add' | 'edit' | keyof typeof movements
 
 const currency = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', maximumFractionDigits: 2, minimumFractionDigits: 0 })
 
-export default function StaffInventoryDialog({ action, product, products, close, save, select }: {
+export default function StaffInventoryDialog({ action, product, products, close, saved, select }: {
   action: InventoryAction
-  product?: InventoryProduct
-  products: InventoryProduct[]
+  product?: InventoryProduct & { expiryIso?: string | null }
+  products: (InventoryProduct & { expiryIso?: string | null })[]
   close: () => void
-  save: (record: InventoryProduct) => void
+  saved: (focusId: string) => void
   select: (record: InventoryProduct) => void
 }) {
   const [review, setReview] = useState(false)
@@ -24,9 +25,16 @@ export default function StaffInventoryDialog({ action, product, products, close,
   const [name, setName] = useState(product?.name ?? '')
   const [code, setCode] = useState(product?.code ?? '')
   const [price, setPrice] = useState(product?.unitPrice?.toString() ?? '')
-  const [expiry, setExpiry] = useState(product?.expiry ? new Date(product.expiry + ' UTC').toISOString().slice(0, 10) : '')
+  const [expiry, setExpiry] = useState(() => {
+    if (product?.expiryIso) return product.expiryIso
+    if (!product?.expiry) return ''
+    const parsed = new Date(product.expiry + ' UTC')
+    return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString().slice(0, 10)
+  })
   const [quantity, setQuantity] = useState('')
   const [reason, setReason] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const id = useId()
@@ -56,16 +64,26 @@ export default function StaffInventoryDialog({ action, product, products, close,
     else dialog.current?.querySelector('input')?.focus()
   }, [review, duplicate])
 
-  function next(event: FormEvent<HTMLFormElement>) {
+  async function next(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (busy) return
+    setError('')
+
     if (movement) {
-      if (!product || !reason.trim() || !Number.isSafeInteger(after) || after < 0) return
-      if (review) {
-        save({ ...product, onHand: after, movements: [{
-          id: crypto.randomUUID(), date: new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).format(new Date()),
-          change: after - before, kind: movement.kind, reason: reason.trim(),
-        }, ...(product.movements ?? [])] })
-      } else setReview(true)
+      if (!product?.id || !reason.trim() || !Number.isSafeInteger(after) || after < 0) return
+      if (!review) { setReview(true); return }
+      setBusy(true)
+      try {
+        await apiFetch(`/api/products/${product.id}/movements`, {
+          method: 'POST',
+          body: JSON.stringify({ action, quantity: amount, reason: reason.trim() }),
+        })
+        saved(productId(product))
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Could not update stock.')
+      } finally {
+        setBusy(false)
+      }
       return
     }
 
@@ -75,9 +93,34 @@ export default function StaffInventoryDialog({ action, product, products, close,
       (normalized(item.name) === normalized(name) || normalized(item.code) === normalized(code)))
     if (match) { setDuplicate(match); return }
     if (!review) { setReview(true); return }
-    const record = { name: name.trim(), code: code.trim(), unitPrice: Number(price), expiry: displayInventoryDate(expiry) }
-    save(product ? { ...product, ...record, id: productId(product) }
-      : { ...record, id: crypto.randomUUID(), unit, onHand: 0, threshold: 0 })
+
+    setBusy(true)
+    try {
+      const payload = {
+        name: name.trim(),
+        code: code.trim(),
+        unit,
+        unitPrice: Number(price),
+        expiry: expiry || null,
+      }
+      if (product?.id) {
+        await apiFetch(`/api/products/${product.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        })
+        saved(productId(product))
+      } else {
+        const res = await apiFetch<{ product: InventoryProduct }>('/api/products', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        })
+        saved(productId(res.product))
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save product.')
+    } finally {
+      setBusy(false)
+    }
   }
 
   const rows = duplicate
@@ -93,7 +136,7 @@ export default function StaffInventoryDialog({ action, product, products, close,
       <button className="staff-stock-close" type="button" onClick={close} aria-label="Close dialog"><img src={closeIcon} alt="" /></button>
       <h2 id={id} tabIndex={-1} ref={heading}>{title}</h2>
       <p>{description}</p>
-      <form onSubmit={next}>
+      <form onSubmit={(event) => void next(event)}>
         {!review && !duplicate && (movement ? <>
           <label>{movement.label}<input type="number" min={action === 'adjust' ? 0 : 1}
             max={action === 'out' ? before : Number.MAX_SAFE_INTEGER} step="1" required value={quantity}
@@ -106,10 +149,11 @@ export default function StaffInventoryDialog({ action, product, products, close,
           <label>Expiry date<input required type="date" value={expiry} onChange={event => setExpiry(event.target.value)} /></label>
         </>)}
         {(review || duplicate || movement) && <dl>{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
+        {error && <p role="alert">{error}</p>}
         <footer>
-          {(review || duplicate) && <button type="button" onClick={() => { setReview(false); setDuplicate(undefined) }}>Back</button>}
+          {(review || duplicate) && <button type="button" onClick={() => { setReview(false); setDuplicate(undefined); setError('') }}>Back</button>}
           {duplicate ? <button type="button" className="staff-stock-primary" onClick={() => select(duplicate)}>Open existing product</button>
-            : <button type="submit" className="staff-stock-primary">{movement
+            : <button type="submit" className="staff-stock-primary" disabled={busy}>{movement
               ? (review ? (action === 'adjust' ? 'Confirm adjustment' : movement.review) : 'Continue')
               : action === 'add' ? (review ? 'Add product' : 'Review product') : (review ? 'Save changes' : 'Review changes')}</button>}
         </footer>
