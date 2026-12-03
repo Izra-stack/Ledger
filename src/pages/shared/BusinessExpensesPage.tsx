@@ -4,16 +4,50 @@ import OwnerSidebar from "../../components/layout/OwnerSidebar";
 import SearchField from "../../components/ui/SearchField";
 import { SalesDialog, Summary } from "../../components/ui/SalesDialog";
 import { expenseDate, validExpense, type Expense } from "../../data/expenses";
+import { firebaseAuth } from "../../lib/firebase";
 import { pesos } from "../../data/ownerDashboard";
 import "../../styles/OwnerTransactions.css";
 import "../../styles/OwnerBusinessExpenses.css";
+
+function expenseCacheKey() {
+  const uid = firebaseAuth?.currentUser?.uid;
+  return uid ? `agriledger-expenses:${uid}` : null;
+}
+
+function readCachedExpenses(): Expense[] {
+  const key = expenseCacheKey();
+  if (!key) return [];
+  try {
+    const cached: unknown = JSON.parse(sessionStorage.getItem(key) ?? "[]");
+    return Array.isArray(cached)
+      ? cached.filter(
+          (item): item is Expense =>
+            item &&
+            typeof item.reference === "string" &&
+            validExpense(item),
+        )
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function cacheExpenses(expenses: Expense[]) {
+  const key = expenseCacheKey();
+  if (!key) return;
+  try {
+    sessionStorage.setItem(key, JSON.stringify(expenses));
+  } catch {
+    // The page can still use the current in-memory records if storage is unavailable.
+  }
+}
 
 function RecordExpenseDialog({
   close,
   saved,
 }: {
   close: () => void;
-  saved: (expense: Expense) => void;
+  saved: (expense: Omit<Expense, "reference">) => void;
 }) {
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
@@ -28,23 +62,11 @@ function RecordExpenseDialog({
   const fields = { description, amount: Number(amount), date };
 
   async function confirm() {
-    try {
-      const res = await apiFetch<{ expense: Expense }>("/api/expenses", {
-        method: "POST",
-        body: JSON.stringify({
-          description: description.trim(),
-          amount: Number(amount),
-          date,
-        }),
-      });
-      saved(res.expense);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Could not save the expense. Please try again.",
-      );
-    }
+    saved({
+      description: description.trim(),
+      amount: Number(amount),
+      date,
+    });
   }
 
   return (
@@ -148,8 +170,12 @@ export default function BusinessExpensesPage({
   role?: "owner" | "staff";
 }) {
   const staff = role === "staff";
-  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [expenses, setExpenses] = useState<(Expense & { saving?: boolean })[]>(
+    () => readCachedExpenses(),
+  );
   const [recording, setRecording] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState("");
   const details = useRef<HTMLElement>(null);
@@ -158,11 +184,52 @@ export default function BusinessExpensesPage({
     try {
       const res = await apiFetch<{ expenses: Expense[] }>("/api/expenses");
       setExpenses(res.expenses);
+      cacheExpenses(res.expenses);
       if (focusRef) setSelection(focusRef);
       else if (res.expenses[0] && !selection)
         setSelection(res.expenses[0].reference);
     } catch {
       /* Keep current list if fetch fails. */
+    }
+  }
+
+  async function saveExpense(fields: Omit<Expense, "reference">) {
+    const temporaryReference = `pending-${Date.now()}`;
+    const optimisticExpense = { ...fields, reference: temporaryReference, saving: true };
+    setQuery("");
+    setRecording(false);
+    setSaveError("");
+    setSaving(true);
+    setExpenses((current) => [optimisticExpense, ...current]);
+    cacheExpenses([
+      { ...fields, reference: temporaryReference },
+      ...expenses.filter((expense) => !expense.saving),
+    ]);
+    setSelection(temporaryReference);
+
+    try {
+      const res = await apiFetch<{ expense: Expense }>("/api/expenses", {
+        method: "POST",
+        body: JSON.stringify(fields),
+      });
+      setExpenses((current) => {
+        const next = current.map((expense) =>
+          expense.reference === temporaryReference ? res.expense : expense,
+        );
+        cacheExpenses(next);
+        return next;
+      });
+      setSelection(res.expense.reference);
+    } catch (err) {
+      setExpenses((current) =>
+        current.filter((expense) => expense.reference !== temporaryReference),
+      );
+      cacheExpenses(expenses);
+      setSaveError(
+        err instanceof Error ? err.message : "Could not save the expense. Please try again.",
+      );
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -197,6 +264,7 @@ export default function BusinessExpensesPage({
               type="button"
               className="owner-action-button"
               aria-haspopup="dialog"
+              disabled={saving}
               onClick={() => setRecording(true)}
             >
               Record expense
@@ -215,6 +283,7 @@ export default function BusinessExpensesPage({
               value={query}
               onChange={setQuery}
             />
+            {saveError && <p className="expense-save-error" role="alert">{saveError}</p>}
             <table className="transaction-table expense-table">
               <thead>
                 <tr>
@@ -246,7 +315,15 @@ export default function BusinessExpensesPage({
                       </button>
                     </th>
                     <td>{expense.description}</td>
-                    <td>{pesos(expense.amount)}</td>
+                    <td>
+                      {pesos(expense.amount)}
+                      {expense.saving && (
+                        <span className="expense-saving" role="status">
+                          <span className="expense-saving-spinner" aria-hidden="true" />
+                          Saving…
+                        </span>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -312,11 +389,7 @@ export default function BusinessExpensesPage({
         {recording && (
           <RecordExpenseDialog
             close={() => setRecording(false)}
-            saved={(expense) => {
-              setQuery("");
-              setRecording(false);
-              void loadAll(expense.reference);
-            }}
+            saved={(expense) => void saveExpense(expense)}
           />
         )}
       </main>

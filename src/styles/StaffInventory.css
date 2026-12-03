@@ -7,6 +7,10 @@
 .staff-product-table thead th:nth-child(3) { width: 20%; }
 .staff-product-table thead th:last-child { width: auto; }
 .staff-product-table strong { color: var(--ink); }
+.inventory-saving { display: flex; align-items: center; gap: 6px; margin-top: 3px; color: var(--muted); font-size: 12px; font-weight: 400; }
+.inventory-saving-spinner { width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: inventory-save-spin 0.7s linear infinite; }
+.inventory-save-error { color: #8b2d22; margin: 10px 0; }
+@keyframes inventory-save-spin { to { transform: rotate(360deg); } }
 .staff-inventory .inventory-product-name { align-items: flex-start; }
 .staff-inventory .inventory-quantities { min-height: 90px; }
 .staff-inventory .staff-product-expiry { font-size: 16px; }

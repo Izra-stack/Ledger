@@ -4,14 +4,15 @@ import { pool, withTransaction } from "../db/pool.js";
 import { authenticate, requireRole } from "../middleware/auth.js";
 import { AppError } from "../middleware/errorHandler.js";
 import { logAudit } from "../services/audit.service.js";
+import { outstandingCents } from "../services/financial.service.js";
 
 export const paymentsRouter = Router();
 paymentsRouter.use(authenticate, requireRole("owner", "staff"));
 
 const createPaymentSchema = z.object({
   saleReference: z.number().int().positive(),
-  amountCents: z.number().int().positive(),
-  expectedDueCents: z.number().int().positive(),
+  amountCents: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  expectedDueCents: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
 });
 
 paymentsRouter.get("/", async (_req, res, next) => {
@@ -74,7 +75,12 @@ paymentsRouter.post("/", requireRole("staff"), async (req, res, next) => {
         throw new AppError(404, "Sale not found.");
       }
 
-      const dueCents = Number(sale.total_cents) - Number(sale.paid_cents);
+      const totalCents = Number(sale.total_cents);
+      const paidCents = Number(sale.paid_cents);
+      const dueCents = outstandingCents(totalCents, paidCents);
+      if (dueCents === null) {
+        throw new AppError(409, "This sale balance needs review before another payment can be recorded.");
+      }
       if (dueCents !== data.expectedDueCents) {
         throw new AppError(
           409,
@@ -89,9 +95,9 @@ paymentsRouter.post("/", requireRole("staff"), async (req, res, next) => {
         );
       }
 
-      const nextPaidCents = Number(sale.paid_cents) + data.amountCents;
+      const nextPaidCents = totalCents - (dueCents - data.amountCents);
       const nextStatus =
-        nextPaidCents >= Number(sale.total_cents) ? "paid" : "partial";
+        nextPaidCents >= totalCents ? "paid" : "partial";
 
       await client.query(
         `UPDATE sales SET paid_cents = $1, status = $2 WHERE id = $3`,

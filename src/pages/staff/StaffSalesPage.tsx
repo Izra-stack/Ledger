@@ -50,6 +50,7 @@ export default function StaffSalesPage() {
   const [step, setStep] = useState<Step>();
   const [receipt, setReceipt] = useState<SaleReceipt>();
   const [error, setError] = useState("");
+  const [savingSale, setSavingSale] = useState(false);
   const checkout = useRef<HTMLButtonElement>(null);
 
   async function reloadData() {
@@ -133,7 +134,8 @@ export default function StaffSalesPage() {
   }
 
   async function finishSale() {
-    if (!farmer || !lines.length) return;
+    if (!farmer || !lines.length || savingSale) return;
+    setSavingSale(true);
     try {
       const res = await apiFetch<{ receipt: SaleReceipt }>("/api/sales", {
         method: "POST",
@@ -147,7 +149,10 @@ export default function StaffSalesPage() {
         }),
       });
       setReceipt(res.receipt);
-      await reloadData();
+      setProducts((current) => current.map((product) => {
+        const sold = res.receipt.lines.find((line) => line.id === product.id);
+        return sold ? { ...product, onHand: Math.max(0, product.onHand - sold.quantity) } : product;
+      }));
       setStep("receipt");
     } catch (failure) {
       setError(
@@ -155,6 +160,8 @@ export default function StaffSalesPage() {
           ? failure.message
           : "The sale could not be saved.",
       );
+    } finally {
+      setSavingSale(false);
     }
   }
 
@@ -171,6 +178,7 @@ export default function StaffSalesPage() {
   }
 
   function closeDialog() {
+    if (savingSale) return;
     if (step === "receipt") resetSale();
     else setStep(undefined);
   }
@@ -423,15 +431,14 @@ export default function StaffSalesPage() {
             farmers={farmers}
             onClose={() => setStep("farmer")}
             onUseExisting={chooseFarmer}
-            onSave={(fields) => {
-              void apiFetch<{ farmer: Farmer }>("/api/farmers", {
+            onSave={async (fields) => {
+              const res = await apiFetch<{ farmer: Farmer }>("/api/farmers", {
                 method: "POST",
                 body: JSON.stringify(fields),
-              }).then(async (res) => {
-                await reloadData();
-                chooseFarmer(res.farmer.id);
-                requestAnimationFrame(() => checkout.current?.focus());
               });
+              await reloadData();
+              chooseFarmer(res.farmer.id);
+              requestAnimationFrame(() => checkout.current?.focus());
             }}
           />
         )}
@@ -491,6 +498,7 @@ export default function StaffSalesPage() {
                 <footer>
                   <button
                     type="button"
+                    disabled={savingSale}
                     onClick={() => {
                       setError("");
                       setStep("payment");
@@ -501,9 +509,12 @@ export default function StaffSalesPage() {
                   <button
                     type="button"
                     className="pos-primary"
+                    disabled={savingSale}
                     onClick={() => void finishSale()}
                   >
-                    {status === "On credit"
+                    {savingSale
+                      ? "Saving sale…"
+                      : status === "On credit"
                       ? "Complete credit sale"
                       : "Complete sale"}
                   </button>

@@ -30,6 +30,7 @@ function DecisionDialog({
 }) {
   const [reason, setReason] = useState("");
   const [reviewing, setReviewing] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -88,16 +89,17 @@ function DecisionDialog({
         onSubmit={(event) => {
           event.preventDefault();
           if (approving) {
-            void save({ status: "Approved" }).catch((err) =>
-              setError(err instanceof Error ? err.message : "Action failed."),
-            );
+            setSaving(true);
+            void save({ status: "Approved" })
+              .catch((err) => setError(err instanceof Error ? err.message : "Action failed."))
+              .finally(() => setSaving(false));
           } else if (enteringReason && reason.trim()) {
             setReviewing(true);
           } else if (reviewing) {
-            void save({ status: "Rejected", reason: reason.trim() }).catch(
-              (err) =>
-                setError(err instanceof Error ? err.message : "Action failed."),
-            );
+            setSaving(true);
+            void save({ status: "Rejected", reason: reason.trim() })
+              .catch((err) => setError(err instanceof Error ? err.message : "Action failed."))
+              .finally(() => setSaving(false));
           }
         }}
       >
@@ -129,15 +131,17 @@ function DecisionDialog({
         <footer>
           <button
             type="button"
+            disabled={saving}
             onClick={reviewing ? () => setReviewing(false) : close}
           >
             Back
           </button>
           <button
             type="submit"
+            disabled={saving}
             className={approving ? "deletion-danger" : "deletion-primary"}
           >
-            {approving
+            {saving ? "Saving…" : approving
               ? "Approve deletion"
               : enteringReason
                 ? "Review rejection"
@@ -163,6 +167,8 @@ export default function OwnerDeletionApprovalsPage() {
   const [filter, setFilter] = useState<RequestStatus>("All status");
   const [selection, setSelection] = useState("");
   const [action, setAction] = useState<"approve" | "reject">();
+  const [deletingId, setDeletingId] = useState("");
+  const [deleteError, setDeleteError] = useState("");
   const details = useRef<HTMLElement>(null);
 
   async function reload(focusId?: string) {
@@ -200,8 +206,26 @@ export default function OwnerDeletionApprovalsPage() {
       body: JSON.stringify(nextDecision),
     });
     setAction(undefined);
-    await reload(selected.id);
+    setRequests((current) => current.map((item) => item.id === selected.id
+      ? { ...item, status: nextDecision.status, rejectionReason: nextDecision.status === "Rejected" ? nextDecision.reason : undefined }
+      : item));
     requestAnimationFrame(() => details.current?.focus());
+  }
+
+  async function deleteApprovedRequest(item: DeletionRequestItem) {
+    if (item.status !== "Approved" || deletingId) return;
+    if (!window.confirm(`Remove the approved request for ${item.record} from this history?`)) return;
+    setDeletingId(item.id);
+    setDeleteError("");
+    try {
+      await apiFetch(`/api/deletion-requests/${item.id}`, { method: "DELETE" });
+      setRequests((current) => current.filter((request) => request.id !== item.id));
+      setSelection("");
+    } catch (failure) {
+      setDeleteError(failure instanceof Error ? failure.message : "Could not remove the request.");
+    } finally {
+      setDeletingId("");
+    }
   }
 
   function select(id: string) {
@@ -326,6 +350,14 @@ export default function OwnerDeletionApprovalsPage() {
                     </button>
                   </div>
                 )}
+                {selected.status === "Approved" && (
+                  <div className="deletion-actions">
+                    <button type="button" className="deletion-danger" disabled={Boolean(deletingId)} onClick={() => void deleteApprovedRequest(selected)}>
+                      {deletingId === selected.id ? "Deleting…" : "Delete request"}
+                    </button>
+                  </div>
+                )}
+                {deleteError && <p role="alert">{deleteError}</p>}
               </>
             ) : (
               <p className="transaction-empty">No request selected.</p>

@@ -1,18 +1,30 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { pool } from "./pool.js";
+import { Pool } from "pg";
+import { env } from "../config/env.js";
 import { logger } from "../config/logger.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const migrationsDir = path.join(__dirname, "migrations");
 
 export async function runMigrations() {
+  if (!env.DATABASE_MIGRATION_URL) {
+    throw new Error("DATABASE_MIGRATION_URL is required for migrations; keep schema credentials separate from the application DATABASE_URL.");
+  }
+  const migrationPool = new Pool({
+    connectionString: env.DATABASE_MIGRATION_URL,
+    max: 1,
+    connectionTimeoutMillis: 5_000,
+    statement_timeout: 30_000,
+    query_timeout: 35_000,
+    application_name: "agriledger-migrations",
+  });
   const files = (await fs.readdir(migrationsDir))
     .filter((f) => f.endsWith(".sql"))
     .sort();
 
-  const client = await pool.connect();
+  const client = await migrationPool.connect();
   try {
     await client.query(`
       CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -39,12 +51,17 @@ export async function runMigrations() {
         await client.query("COMMIT");
         logger.info({ file }, "Applied database migration");
       } catch (err) {
-        await client.query("ROLLBACK");
+        try {
+          await client.query("ROLLBACK");
+        } catch (rollbackErr) {
+          logger.error({ file, err: rollbackErr }, "Migration rollback failed");
+        }
         throw err;
       }
     }
   } finally {
     client.release();
+    await migrationPool.end();
   }
 }
 
@@ -52,7 +69,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   runMigrations()
     .then(() => {
       logger.info("Migrations complete");
-      return pool.end();
     })
     .catch((err) => {
       logger.error({ err }, "Migration failed");

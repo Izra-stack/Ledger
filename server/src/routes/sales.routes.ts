@@ -4,6 +4,7 @@ import { pool, withTransaction } from "../db/pool.js";
 import { authenticate, requireRole } from "../middleware/auth.js";
 import { AppError } from "../middleware/errorHandler.js";
 import { logAudit } from "../services/audit.service.js";
+import { addCents } from "../services/financial.service.js";
 
 export const salesRouter = Router();
 salesRouter.use(authenticate, requireRole("owner", "staff"));
@@ -14,11 +15,11 @@ const createSaleSchema = z.object({
     .array(
       z.object({
         productId: z.string().uuid(),
-        quantity: z.number().int().positive(),
+        quantity: z.number().int().positive().max(2_147_483_647),
       }),
     )
     .min(1),
-  paidCents: z.number().int().nonnegative(),
+  paidCents: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
 });
 
 salesRouter.get("/", async (_req, res, next) => {
@@ -85,7 +86,7 @@ salesRouter.post("/", requireRole("staff"), async (req, res, next) => {
       const farmer = farmerRes.rows[0];
       if (!farmer) throw new AppError(404, "Selected farmer not found.");
 
-      const prodIds = data.items.map((i) => i.productId);
+      const prodIds = data.items.map((i) => i.productId).sort();
       const prodRes = await client.query<{
         id: string;
         name: string;
@@ -96,6 +97,7 @@ salesRouter.post("/", requireRole("staff"), async (req, res, next) => {
         `SELECT id, name, unit, unit_price_cents::text, on_hand
          FROM products
          WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL
+         ORDER BY id
          FOR UPDATE`,
         [prodIds],
       );
@@ -122,7 +124,12 @@ salesRouter.post("/", requireRole("staff"), async (req, res, next) => {
           );
         }
         const priceCents = Number(product.unit_price_cents);
-        totalCents += priceCents * item.quantity;
+        const lineTotalCents = priceCents * item.quantity;
+        const nextTotalCents = addCents(totalCents, lineTotalCents);
+        if (!Number.isSafeInteger(priceCents) || nextTotalCents === null) {
+          throw new AppError(400, "Sale total exceeds the supported amount.");
+        }
+        totalCents = nextTotalCents;
         lines.push({
           id: product.id,
           name: product.name,

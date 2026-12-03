@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { apiFetch } from "../../api/client";
 import { NotificationBell } from "./OwnerNotifications";
 import closeIcon from "../../assets/icons/Close.svg";
@@ -14,6 +15,7 @@ export default function StaffDashboardNotifications() {
   const [open, setOpen] = useState(false);
   const [updates, setUpdates] = useState<UpdateItem[]>([]);
   const [readKeys, setReadKeys] = useState<string[]>([]);
+  const [error, setError] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -60,6 +62,21 @@ export default function StaffDashboardNotifications() {
     }
   }
 
+  async function dismiss(update: UpdateItem) {
+    setError("");
+    setUpdates((current) => current.filter((item) => item.id !== update.id));
+    setReadKeys((current) => current.filter((key) => key !== update.id));
+    try {
+      await apiFetch("/api/notifications/dismiss", {
+        method: "POST",
+        body: JSON.stringify({ keys: [update.id] }),
+      });
+    } catch (failure) {
+      setUpdates((current) => [update, ...current]);
+      setError(failure instanceof Error ? failure.message : "Could not delete notification.");
+    }
+  }
+
   return (
     <>
       <NotificationBell
@@ -95,18 +112,24 @@ export default function StaffDashboardNotifications() {
         <ul>
           {updates.map((update) => (
             <li key={update.id}>
-              <span>
-                {update.status} · {update.record}
-              </span>
-              <strong>{update.detail}</strong>
+              <div>
+                <span>
+                  {update.status} · {update.record}
+                </span>
+                <strong>{update.detail}</strong>
+              </div>
+              <button type="button" aria-label={`Delete ${update.status.toLowerCase()} notification for ${update.record}`} onClick={() => void dismiss(update)}>
+                Delete
+              </button>
             </li>
           ))}
         </ul>
+        {error && <p role="alert">{error}</p>}
         {!updates.length && <p>No deletion request updates.</p>}
         <footer>
-          <a href="/staff/deletion-requests" onClick={close}>
+          <Link to="/staff/deletion-requests" onClick={close}>
             View requests
-          </a>
+          </Link>
         </footer>
       </dialog>
     </>

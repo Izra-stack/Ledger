@@ -12,13 +12,15 @@ export type InventoryAction = 'add' | 'edit' | keyof typeof movements
 
 const currency = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', maximumFractionDigits: 2, minimumFractionDigits: 0 })
 
-export default function StaffInventoryDialog({ action, product, products, close, saved, select }: {
+export default function StaffInventoryDialog({ action, product, products, close, saved, select, addProduct, recordMovement }: {
   action: InventoryAction
   product?: InventoryProduct & { expiryIso?: string | null }
   products: (InventoryProduct & { expiryIso?: string | null })[]
   close: () => void
   saved: (focusId: string) => void
   select: (record: InventoryProduct) => void
+  addProduct: (product: { name: string; code: string; unit: string; unitPrice: number; expiry: string | null }) => void
+  recordMovement: (product: InventoryProduct, action: 'in' | 'out' | 'adjust', quantity: number, reason: string) => void
 }) {
   const [review, setReview] = useState(false)
   const [duplicate, setDuplicate] = useState<InventoryProduct>()
@@ -70,20 +72,10 @@ export default function StaffInventoryDialog({ action, product, products, close,
     setError('')
 
     if (movement) {
-      if (!product?.id || !reason.trim() || !Number.isSafeInteger(after) || after < 0) return
+      if (!product?.id || !reason.trim() || !Number.isSafeInteger(after) || after < 0 ||
+          (action !== 'in' && action !== 'out' && action !== 'adjust')) return
       if (!review) { setReview(true); return }
-      setBusy(true)
-      try {
-        await apiFetch(`/api/products/${product.id}/movements`, {
-          method: 'POST',
-          body: JSON.stringify({ action, quantity: amount, reason: reason.trim() }),
-        })
-        saved(productId(product))
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Could not update stock.')
-      } finally {
-        setBusy(false)
-      }
+      recordMovement(product, action, amount, reason.trim())
       return
     }
 
@@ -110,11 +102,7 @@ export default function StaffInventoryDialog({ action, product, products, close,
         })
         saved(productId(product))
       } else {
-        const res = await apiFetch<{ product: InventoryProduct }>('/api/products', {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        })
-        saved(productId(res.product))
+        addProduct(payload)
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save product.')

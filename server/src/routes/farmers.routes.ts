@@ -26,31 +26,35 @@ farmersRouter.get("/", async (req, res, next) => {
     const q = typeof req.query.q === "string" ? req.query.q.trim().toLowerCase() : "";
     const phoneQ = normalizeContact(q);
 
-    const farmersRes = await pool.query<{
+    const [farmersRes, historyRes] = await Promise.all([
+      pool.query<{
       id: string;
       name: string;
       contact: string;
       address: string;
       outstanding_cents: string;
-    }>(
-      `SELECT f.id, f.name, f.contact, f.address,
-              COALESCE((
+      }>(
+        `SELECT f.id, f.name, f.contact, f.address,
+              (COALESCE((
                 SELECT SUM(s.total_cents - s.paid_cents)
                 FROM sales s
                 WHERE s.farmer_id = f.id AND s.deleted_at IS NULL
-              ), 0)::text AS outstanding_cents
+              ), 0) + COALESCE((
+                SELECT SUM(ca.principal_outstanding_cents + ca.interest_due_cents)
+                FROM cash_assistance ca
+                WHERE ca.farmer_id = f.id AND ca.deleted_at IS NULL
+              ), 0))::text AS outstanding_cents
        FROM farmers f
        WHERE f.deleted_at IS NULL
        ORDER BY f.created_at DESC, f.name ASC`,
-    );
-
-    const historyRes = await pool.query<{
+      ),
+      pool.query<{
       farmer_id: string;
       label: string;
       date: string;
       amount_cents: string;
-    }>(
-      `SELECT farmer_id, label, TO_CHAR(event_date, 'DD Mon') AS date, amount_cents::text
+      }>(
+        `SELECT farmer_id, label, TO_CHAR(event_date, 'DD Mon') AS date, amount_cents::text
        FROM (
          SELECT s.farmer_id,
                 'Sale #' || s.reference_no AS label,
@@ -71,9 +75,36 @@ farmersRouter.get("/", async (req, res, next) => {
          FROM payments p
          JOIN sales s ON s.id = p.sale_id
          WHERE p.deleted_at IS NULL AND s.deleted_at IS NULL
+         UNION ALL
+         SELECT ca.farmer_id,
+                'Cash assistance' AS label,
+                (ca.released_at AT TIME ZONE 'UTC')::date AS event_date,
+                ca.amount_cents AS amount_cents,
+                ca.created_at
+         FROM cash_assistance ca
+         WHERE ca.deleted_at IS NULL
+         UNION ALL
+         SELECT ca.farmer_id,
+                'Harvest interest · assistance' AS label,
+                (h.recorded_at AT TIME ZONE 'UTC')::date AS event_date,
+                h.interest_cents AS amount_cents,
+                h.recorded_at AS created_at
+         FROM cash_assistance_harvests h
+         JOIN cash_assistance ca ON ca.id = h.cash_assistance_id
+         WHERE ca.deleted_at IS NULL
+         UNION ALL
+         SELECT ca.farmer_id,
+                'Cash assistance repayment' AS label,
+                p.payment_date AS event_date,
+                -p.amount_cents AS amount_cents,
+                p.created_at
+         FROM cash_assistance_payments p
+         JOIN cash_assistance ca ON ca.id = p.cash_assistance_id
+         WHERE ca.deleted_at IS NULL
        ) events
        ORDER BY event_date DESC, created_at DESC`,
-    );
+      ),
+    ]);
 
     const historyByFarmer = new Map<
       string,

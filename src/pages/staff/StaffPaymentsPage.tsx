@@ -41,11 +41,12 @@ function PaymentFlow({
 }: {
   sale: Sale;
   onClose: () => void;
-  onSaved: () => Promise<void>;
+  onSaved: (payment: PaymentItem) => void;
 }) {
   const [amount, setAmount] = useState("");
   const [stage, setStage] = useState<"entry" | "review" | "success">("entry");
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
   const due = Math.round(sale.balance * 100);
   const paid = Math.round(Number(amount) * 100);
   const remaining = due - paid;
@@ -54,8 +55,10 @@ function PaymentFlow({
   const after: [string, string] = ["Remaining balance", money(remaining)];
 
   async function confirm() {
+    if (saving) return;
+    setSaving(true);
     try {
-      await apiFetch("/api/payments", {
+      const res = await apiFetch<{ payment: Omit<PaymentItem, "farmer"> }>("/api/payments", {
         method: "POST",
         body: JSON.stringify({
           saleReference: sale.reference,
@@ -64,13 +67,15 @@ function PaymentFlow({
         }),
       });
       setStage("success");
-      await onSaved();
+      onSaved({ ...res.payment, farmer: sale.farmer });
     } catch (failure) {
       setError(
         failure instanceof Error
           ? failure.message
           : "Could not record the payment.",
       );
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -88,7 +93,7 @@ function PaymentFlow({
       : `${sale.farmer} · ${sale.label}`;
 
   return (
-    <SalesDialog title={title} subtitle={subtitle} onClose={onClose}>
+    <SalesDialog title={title} subtitle={subtitle} onClose={() => { if (!saving) onClose(); }}>
       {stage === "entry" && (
         <form
           onSubmit={(event) => {
@@ -124,6 +129,7 @@ function PaymentFlow({
           <footer>
             <button
               type="button"
+              disabled={saving}
               onClick={() => {
                 setError("");
                 setStage("entry");
@@ -134,9 +140,10 @@ function PaymentFlow({
             <button
               type="button"
               className="pos-primary"
+              disabled={saving}
               onClick={() => void confirm()}
             >
-              Confirm payment
+              {saving ? "Saving payment…" : "Confirm payment"}
             </button>
           </footer>
         </>
@@ -325,7 +332,14 @@ export default function StaffPaymentsPage() {
           <PaymentFlow
             sale={dialog}
             onClose={closeDialog}
-            onSaved={reload}
+            onSaved={(payment) => {
+              setSales((current) => current.map((sale) =>
+                sale.reference === payment.reference
+                  ? { ...sale, balance: Math.max(0, sale.balance - payment.cents / 100) }
+                  : sale,
+              ));
+              setHistory((current) => [payment, ...current]);
+            }}
           />
         )}
       </main>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { apiFetch } from "../../api/client";
 import "../../styles/StaffSales.css";
 import OwnerSidebar from "../../components/layout/OwnerSidebar";
@@ -53,8 +54,8 @@ export default function StaffDashboardPage() {
         >
           {actions.map(([label, description, link]) =>
             link ? (
-              <a
-                href={link}
+              <Link
+                to={link}
                 className="owner-stat staff-quick-action"
                 key={label}
               >
@@ -63,7 +64,7 @@ export default function StaffDashboardPage() {
                   <span>{description}</span>
                 </span>
                 <i aria-hidden="true" />
-              </a>
+              </Link>
             ) : (
               <button
                 type="button"

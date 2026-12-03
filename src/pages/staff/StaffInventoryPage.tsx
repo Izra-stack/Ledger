@@ -9,6 +9,7 @@ import StockMovementHistory from "../../components/inventory/StockMovementHistor
 import {
   productId,
   searchInventory,
+  displayInventoryDate,
   type InventoryProduct,
 } from "../../data/inventory";
 import addIcon from "../../assets/icons/add.svg";
@@ -16,10 +17,12 @@ import "../../styles/OwnerInventory.css";
 import "../../styles/StaffInventory.css";
 
 export default function StaffInventoryPage() {
-  const [products, setProducts] = useState<InventoryProduct[]>([]);
+  const [products, setProducts] = useState<(InventoryProduct & { saving?: boolean })[]>([]);
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState("");
   const [action, setAction] = useState<InventoryAction>();
+  const [savingProduct, setSavingProduct] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const details = useRef<HTMLElement>(null);
 
   async function reload(focusId?: string) {
@@ -52,6 +55,109 @@ export default function StaffInventoryPage() {
     setAction(undefined);
   }
 
+  async function addProduct(fields: {
+    name: string;
+    code: string;
+    unit: string;
+    unitPrice: number;
+    expiry: string | null;
+  }) {
+    const temporaryId = `pending-${Date.now()}`;
+    const pending: InventoryProduct & { saving?: boolean } = {
+      ...fields,
+      id: temporaryId,
+      expiry: fields.expiry ? displayInventoryDate(fields.expiry) : "—",
+      onHand: 0,
+      threshold: 0,
+      saving: true,
+    };
+    setSaveError("");
+    setSavingProduct(true);
+    setAction(undefined);
+    setQuery("");
+    setProducts((current) => [pending, ...current]);
+    setSelection(temporaryId);
+
+    try {
+      const res = await apiFetch<{ product: InventoryProduct }>("/api/products", {
+        method: "POST",
+        body: JSON.stringify(fields),
+      });
+      setProducts((current) =>
+        current.map((item) => item.id === temporaryId ? res.product : item),
+      );
+      setSelection(productId(res.product));
+    } catch (err) {
+      setProducts((current) => current.filter((item) => item.id !== temporaryId));
+      setSelection("");
+      setSaveError(err instanceof Error ? err.message : "Could not save the product.");
+    } finally {
+      setSavingProduct(false);
+    }
+  }
+
+  async function recordMovement(
+    product: InventoryProduct,
+    movementAction: "in" | "out" | "adjust",
+    quantity: number,
+    reason: string,
+  ) {
+    if (!product.id) return;
+    const id = product.id;
+    const before = product.onHand;
+    const after = movementAction === "in"
+      ? before + quantity
+      : movementAction === "out"
+        ? before - quantity
+        : quantity;
+    const movementId = `pending-${Date.now()}`;
+    const kind = movementAction === "in"
+      ? "Stock in"
+      : movementAction === "out"
+        ? "Stock out"
+        : "Stock adjustment";
+    const optimisticMovement = {
+      id: movementId,
+      date: displayInventoryDate(new Date().toISOString().slice(0, 10)),
+      change: after - before,
+      kind,
+      reason,
+    };
+
+    setSaveError("");
+    setAction(undefined);
+    setProducts((current) => current.map((item) =>
+      productId(item) === id
+        ? { ...item, onHand: after, saving: true, movements: [optimisticMovement, ...(item.movements ?? [])] }
+        : item,
+    ));
+
+    try {
+      const res = await apiFetch<{ onHand: number }>(`/api/products/${id}/movements`, {
+        method: "POST",
+        body: JSON.stringify({ action: movementAction, quantity, reason }),
+      });
+      setProducts((current) => current.map((item) => {
+        if (productId(item) !== id) return item;
+        const savedProduct = { ...item } as InventoryProduct & { saving?: boolean };
+        delete savedProduct.saving;
+        return { ...savedProduct, onHand: res.onHand };
+      }));
+    } catch (err) {
+      setProducts((current) => current.map((item) => {
+        if (productId(item) !== id) return item;
+        const savedProduct = { ...item } as InventoryProduct & { saving?: boolean };
+        delete savedProduct.saving;
+        return {
+          ...savedProduct,
+          onHand: before,
+          movements: savedProduct.movements?.filter((movement) => movement.id !== movementId),
+        };
+      }));
+      setSaveError(err instanceof Error ? err.message : "Could not update stock.");
+    }
+  }
+
   return (
     <div className="owner-dashboard">
       <OwnerSidebar role="staff" activePage="inventory" />
@@ -62,6 +168,7 @@ export default function StaffInventoryPage() {
             type="button"
             className="owner-action-button staff-add-product"
             aria-haspopup="dialog"
+            disabled={savingProduct}
             onClick={() => setAction("add")}
           >
             <img src={addIcon} alt="" />
@@ -80,6 +187,7 @@ export default function StaffInventoryPage() {
               value={query}
               onChange={setQuery}
             />
+            {saveError && <p className="inventory-save-error" role="alert">{saveError}</p>}
             <div
               className="inventory-table-wrap"
               role="region"
@@ -113,6 +221,12 @@ export default function StaffInventoryPage() {
                           aria-controls="staff-product-details"
                         >
                           {product.name}
+                          {Boolean("saving" in product && product.saving) && (
+                            <span className="inventory-saving" role="status">
+                              <span className="inventory-saving-spinner" aria-hidden="true" />
+                              Saving…
+                            </span>
+                          )}
                         </button>
                       </th>
                       <td>{product.code}</td>
@@ -162,6 +276,12 @@ export default function StaffInventoryPage() {
                     <dt>On hand</dt>
                     <dd>
                       {selected.onHand} {selected.unit}
+                      {Boolean("saving" in selected && selected.saving) && (
+                        <span className="inventory-saving" role="status">
+                          <span className="inventory-saving-spinner" aria-hidden="true" />
+                          Saving…
+                        </span>
+                      )}
                     </dd>
                   </div>
                   <div>
@@ -175,6 +295,7 @@ export default function StaffInventoryPage() {
                     <button
                       type="button"
                       className="staff-stock-primary"
+                      disabled={Boolean("saving" in selected && selected.saving)}
                       onClick={() => setAction("in")}
                       aria-haspopup="dialog"
                     >
@@ -182,6 +303,7 @@ export default function StaffInventoryPage() {
                     </button>
                     <button
                       type="button"
+                      disabled={Boolean("saving" in selected && selected.saving)}
                       onClick={() => setAction("out")}
                       aria-haspopup="dialog"
                     >
@@ -189,6 +311,7 @@ export default function StaffInventoryPage() {
                     </button>
                     <button
                       type="button"
+                      disabled={Boolean("saving" in selected && selected.saving)}
                       onClick={() => setAction("adjust")}
                       aria-haspopup="dialog"
                     >
@@ -217,6 +340,10 @@ export default function StaffInventoryPage() {
               void reload(focusId);
             }}
             select={showProduct}
+            addProduct={(fields) => void addProduct(fields)}
+            recordMovement={(product, movementAction, quantity, reason) =>
+              void recordMovement(product, movementAction, quantity, reason)
+            }
           />
         )}
       </main>

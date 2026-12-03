@@ -148,7 +148,7 @@ async function validateSheet(type: ImportType, sheet: Cell[][]) {
     if (!code || !unit) return { ...base, issue: "Missing code or unit" };
     if (
       ![quantity, minimum].every((v) => /^\d+$/.test(v)) ||
-      ![onHand, threshold].every(Number.isSafeInteger) ||
+      ![onHand, threshold].every((value) => Number.isSafeInteger(value) && value <= 2_147_483_647) ||
       !/^\d+(\.\d{1,2})?$/.test(price) ||
       !Number.isSafeInteger(Math.round(unitPrice * 100))
     ) {
@@ -236,6 +236,14 @@ importsRouter.post("/commit", upload.single("file"), async (req, res, next) => {
     }
 
     const result = await withTransaction(async (client) => {
+      const skipped = batch.rows.length - validRows.length;
+      const batchRes = await client.query<{ id: string }>(
+        `INSERT INTO import_batches (import_type, file_name, imported_count, skipped_count, created_by)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING id`,
+        [batch.type, req.file!.originalname, validRows.length, skipped, req.user!.id],
+      );
+
       if (batch.type === "Farmer records") {
         for (const row of validRows) {
           const rec = (row as { record: { name: string; contact: string; address: string } }).record;
@@ -265,9 +273,10 @@ importsRouter.post("/commit", upload.single("file"), async (req, res, next) => {
               expiry: string | null;
             };
           }).record;
-          await client.query(
+          const productResult = await client.query<{ id: string }>(
             `INSERT INTO products (code, name, unit, unit_price_cents, on_hand, threshold, expiry_date)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
+             RETURNING id`,
             [
               rec.code,
               rec.name,
@@ -278,16 +287,21 @@ importsRouter.post("/commit", upload.single("file"), async (req, res, next) => {
               rec.expiry,
             ],
           );
+          if (rec.onHand > 0) {
+            await client.query(
+              `INSERT INTO stock_movements (product_id, kind, change_qty, balance_after, reason, reference_type, reference_id, created_by)
+               VALUES ($1, 'stock_in', $2, $2, $3, 'import_batch', $4, $5)`,
+              [
+                productResult.rows[0].id,
+                rec.onHand,
+                `Opening stock from ${req.file!.originalname}`,
+                batchRes.rows[0].id,
+                req.user!.id,
+              ],
+            );
+          }
         }
       }
-
-      const skipped = batch.rows.length - validRows.length;
-      const batchRes = await client.query<{ id: string }>(
-        `INSERT INTO import_batches (import_type, file_name, imported_count, skipped_count, created_by)
-         VALUES ($1, $2, $3, $4, $5)
-         RETURNING id`,
-        [batch.type, req.file!.originalname, validRows.length, skipped, req.user!.id],
-      );
 
       await logAudit(client, {
         actorId: req.user!.id,

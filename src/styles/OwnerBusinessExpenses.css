@@ -13,6 +13,29 @@
 .expense-table button {
   text-align: left;
 }
+.expense-saving {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  color: var(--muted, #55705b);
+  font-size: 0.8rem;
+}
+.expense-saving-spinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: expense-save-spin 0.7s linear infinite;
+}
+.expense-save-error {
+  color: #8b2d22;
+  margin: 10px 0;
+}
+@keyframes expense-save-spin {
+  to { transform: rotate(360deg); }
+}
 .expense-details {
   min-height: 300px;
 }

@@ -168,7 +168,11 @@ export default function OwnerInventoryPage() {
               </table>
             </div>
             {!results.length && (
-              <p className="inventory-empty">No products match the current filters.</p>
+              <p className="inventory-empty">
+                {inventory.length === 0
+                  ? "No products found."
+                  : "No products match the current filters."}
+              </p>
             )}
             <p className="inventory-count" role="status">
               {results.length} {results.length === 1 ? "product" : "products"}

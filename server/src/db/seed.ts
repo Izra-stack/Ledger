@@ -1,7 +1,6 @@
-import crypto from "node:crypto";
-import argon2 from "argon2";
-import { pool } from "./pool.js";
+import { pool, withTransaction } from "./pool.js";
 import { runMigrations } from "./migrate.js";
+import { env } from "../config/env.js";
 
 function normalizeName(v: string) {
   return v.trim().toLowerCase().replace(/\s+/g, " ");
@@ -11,39 +10,19 @@ function normalizeContact(v: string) {
 }
 
 async function seed() {
-  await runMigrations();
-
-  const ownerEmail = process.env.SEED_OWNER_EMAIL || "owner@agriledger.local";
-  const staffEmail = process.env.SEED_STAFF_EMAIL || "staff@agriledger.local";
-  const ownerPassword =
-    process.env.SEED_OWNER_PASSWORD || crypto.randomBytes(12).toString("base64url");
-  const staffPassword =
-    process.env.SEED_STAFF_PASSWORD || crypto.randomBytes(12).toString("base64url");
-
-  const existingUsers = await pool.query<{ count: string }>(
-    "SELECT COUNT(*)::text AS count FROM users",
-  );
-  if (Number(existingUsers.rows[0].count) === 0) {
-    const ownerHash = await argon2.hash(ownerPassword, { type: argon2.argon2id });
-    const staffHash = await argon2.hash(staffPassword, { type: argon2.argon2id });
-
-    await pool.query(
-      `INSERT INTO users (name, email, password_hash, role, status)
-       VALUES ($1, $2, $3, 'owner', 'active'),
-              ($4, $5, $6, 'staff', 'active')`,
-      ["Farm Owner", ownerEmail, ownerHash, "Sidray Ocha", staffEmail, staffHash],
-    );
-
-    console.log("Seeded initial users:");
-    console.log(`  Owner: ${ownerEmail} / ${ownerPassword}`);
-    console.log(`  Staff: ${staffEmail} / ${staffPassword}`);
-  } else {
-    console.log("Users already exist; skipping user seed.");
+  if (env.NODE_ENV === "production" || env.DATABASE_TARGET !== "development") {
+    throw new Error("Demo seed is disabled in production.");
   }
+  if (process.env.SEED_DEMO_DATA !== "true") {
+    throw new Error("Set SEED_DEMO_DATA=true to explicitly seed development data.");
+  }
+  await runMigrations();
 
   const existingFarmers = await pool.query<{ count: string }>(
     "SELECT COUNT(*)::text AS count FROM farmers",
   );
+
+  // Seed examples only when the development database has no farmers.
   if (Number(existingFarmers.rows[0].count) === 0) {
     const sampleFarmers = [
       ["Sidray Ochavillo", "09633436301", "Maco, Davao de Oro"],
@@ -69,6 +48,8 @@ async function seed() {
   const existingProducts = await pool.query<{ count: string }>(
     "SELECT COUNT(*)::text AS count FROM products",
   );
+
+  // Seed examples only when the development database has no products.
   if (Number(existingProducts.rows[0].count) === 0) {
     const sampleProducts: [string, string, string, number, number, number, string][] = [
       ["PS-001", "Palay seed", "bags", 100000, 8, 10, "2027-01-12"],
@@ -81,13 +62,23 @@ async function seed() {
       ["MB-008", "Mung bean seed", "bags", 85000, 5, 8, "2027-07-12"],
       ["LM-009", "Lime", "bags", 25000, 7, 10, "2027-08-28"],
     ];
-    for (const [code, name, unit, price, onHand, threshold, expiry] of sampleProducts) {
-      await pool.query(
-        `INSERT INTO products (code, name, unit, unit_price_cents, on_hand, threshold, expiry_date)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [code, name, unit, price, onHand, threshold, expiry],
-      );
-    }
+    await withTransaction(async (client) => {
+      for (const [code, name, unit, price, onHand, threshold, expiry] of sampleProducts) {
+        const product = await client.query<{ id: string }>(
+          `INSERT INTO products (code, name, unit, unit_price_cents, on_hand, threshold, expiry_date)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           RETURNING id`,
+          [code, name, unit, price, onHand, threshold, expiry],
+        );
+        if (onHand > 0) {
+          await client.query(
+            `INSERT INTO stock_movements (product_id, kind, change_qty, balance_after, reason)
+             VALUES ($1, 'stock_in', $2, $2, 'Seeded opening inventory')`,
+            [product.rows[0].id, onHand],
+          );
+        }
+      }
+    });
     console.log(`Seeded ${sampleProducts.length} sample products.`);
   }
 

@@ -4,6 +4,7 @@ import { pool, withTransaction } from "../db/pool.js";
 import { authenticate, requireRole } from "../middleware/auth.js";
 import { AppError } from "../middleware/errorHandler.js";
 import { logAudit } from "../services/audit.service.js";
+import { outstandingCents } from "../services/financial.service.js";
 
 export const deletionsRouter = Router();
 deletionsRouter.use(authenticate, requireRole("owner", "staff"));
@@ -22,7 +23,7 @@ const decisionSchema = z.discriminatedUnion("status", [
   }),
 ]);
 
-deletionsRouter.get("/", async (_req, res, next) => {
+deletionsRouter.get("/", async (req, res, next) => {
   try {
     const result = await pool.query<{
       id: string;
@@ -38,7 +39,9 @@ deletionsRouter.get("/", async (_req, res, next) => {
               u.name AS requester_name, dr.reason, dr.status, dr.rejection_reason
        FROM deletion_requests dr
        JOIN users u ON u.id = dr.requested_by
+       WHERE ($1::text = 'owner' OR dr.requested_by = $2)
        ORDER BY dr.created_at DESC`,
+      [req.user!.role, req.user!.id],
     );
 
     const statusCap = {
@@ -94,7 +97,8 @@ deletionsRouter.post("/", requireRole("staff"), async (req, res, next) => {
       }
 
       const existing = await client.query<{ id: string }>(
-        `SELECT id FROM deletion_requests WHERE entity_type = $1 AND entity_id = $2`,
+        `SELECT id FROM deletion_requests
+         WHERE entity_type = $1 AND entity_id = $2 AND status IN ('pending', 'approved')`,
         [data.entityType, data.entityId],
       );
       if (existing.rows[0]) {
@@ -122,6 +126,25 @@ deletionsRouter.post("/", requireRole("staff"), async (req, res, next) => {
     });
 
     res.status(201).json({ request: created });
+  } catch (err) {
+    next(err);
+  }
+});
+
+deletionsRouter.delete("/:id", async (req, res, next) => {
+  try {
+    const id = z.string().uuid().parse(req.params.id);
+    const result = await pool.query<{ id: string }>(
+      `DELETE FROM deletion_requests
+       WHERE id = $1 AND status = 'approved'
+         AND ($2::text = 'owner' OR requested_by = $3)
+       RETURNING id`,
+      [id, req.user!.role, req.user!.id],
+    );
+    if (!result.rows[0]) {
+      throw new AppError(404, "Approved deletion request not found.");
+    }
+    res.json({ ok: true });
   } catch (err) {
     next(err);
   }
@@ -201,11 +224,12 @@ deletionsRouter.post(
               [payRes.rows[0].sale_id],
             );
             if (saleRes.rows[0]) {
-              const newPaid = Math.max(
-                0,
-                Number(saleRes.rows[0].paid_cents) - Number(payRes.rows[0].amount_cents),
-              );
+              const newPaid =
+                Number(saleRes.rows[0].paid_cents) - Number(payRes.rows[0].amount_cents);
               const total = Number(saleRes.rows[0].total_cents);
+              if (outstandingCents(total, newPaid) === null) {
+                throw new AppError(409, "The sale balance needs review before this payment can be removed.");
+              }
               const nextStatus =
                 newPaid === 0 && total > 0
                   ? "credit"
@@ -233,6 +257,9 @@ deletionsRouter.post(
             );
             if (p.rows[0]) {
               const after = p.rows[0].on_hand + si.quantity;
+              if (after > 2_147_483_647) {
+                throw new AppError(409, "Inventory needs review before this sale can be reversed.");
+              }
               await client.query(
                 `UPDATE products SET on_hand = $1, updated_at = NOW() WHERE id = $2`,
                 [after, si.product_id],

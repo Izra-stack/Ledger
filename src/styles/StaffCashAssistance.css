@@ -1,13 +1,25 @@
 .cash-assistance .transaction-columns { grid-template-columns: minmax(0, 65fr) minmax(0, 35fr); gap: 12px; }
 .cash-assistance .owner-heading { gap: 12px; }
 .assistance-table { min-width: 0; }
-.assistance-table thead th:first-child, .assistance-table thead th:nth-child(2) { width: 33%; }
-.assistance-table thead th:last-child { width: auto; }
+.assistance-table thead th:first-child { width: 24%; }
+.assistance-table thead th:nth-child(2) { width: 32%; }
+.assistance-table thead th:nth-child(3), .assistance-table thead th:last-child { width: 22%; }
 .assistance-table :is(th, td) { overflow-wrap: anywhere; }
 .assistance-table button { text-align: left; }
 .assistance-table small { display: block; color: var(--muted); font-weight: 400; }
+.assistance-table .assistance-saving { display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; }
+.assistance-saving-spinner { width: 11px; height: 11px; border: 1.5px solid #cbd9c4; border-top-color: #28543a; border-radius: 50%; animation: assistance-spin 0.75s linear infinite; }
+.assistance-loading { display: flex; align-items: center; gap: 8px; }
+.assistance-loading .assistance-saving-spinner { width: 14px; height: 14px; }
+@keyframes assistance-spin { to { transform: rotate(360deg); } }
 .assistance-details { min-height: 250px; }
 .assistance-details .transaction-breakdown { border: 0; padding-top: 4px; }
+.assistance-loan-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+.assistance-loan-actions button { min-height: 40px; padding: 8px 12px; border: 1px solid #8dab82; border-radius: 8px; background: #e8f0e1; color: var(--green); font-weight: 600; }
+.assistance-loan-actions button:disabled { opacity: 0.6; cursor: wait; }
+.assistance-loan-history { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.assistance-loan-history h3 { margin: 0 0 8px; font-size: 15px; }
+.assistance-loan-history p { margin: 5px 0; color: var(--muted); font-size: 13px; }
 .cash-assistance .pos-dialog select {
   height: 43px; width: 100%; min-width: 0; padding: 0 12px; border: 1px solid #8dab82;
   border-radius: 8px; background: var(--paper); color: var(--ink); font: inherit; font-weight: 400;

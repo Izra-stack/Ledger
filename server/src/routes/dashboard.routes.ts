@@ -1,10 +1,18 @@
 import { Router } from "express";
+import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import { pool } from "../db/pool.js";
 import { authenticate, requireRole } from "../middleware/auth.js";
 
 export const dashboardRouter = Router();
 dashboardRouter.use(authenticate);
+dashboardRouter.use(["/reports/financial", "/audit-logs"], rateLimit({
+  windowMs: 60_000,
+  limit: 30,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { success: false, message: "Too many report requests. Try again shortly.", code: "RATE_LIMITED" },
+}));
 
 dashboardRouter.get(
   "/owner/dashboard",
@@ -18,19 +26,25 @@ dashboardRouter.get(
           expenses_cents: string;
         }>(`
           SELECT
-            COALESCE((SELECT SUM(amount_cents) FROM payments WHERE deleted_at IS NULL), 0)::text AS collections_cents,
-            COALESCE((SELECT SUM(total_cents - paid_cents) FROM sales WHERE deleted_at IS NULL), 0)::text AS outstanding_cents,
+            (COALESCE((SELECT SUM(amount_cents) FROM payments WHERE deleted_at IS NULL), 0) +
+             COALESCE((SELECT SUM(amount_cents) FROM cash_assistance_payments), 0))::text AS collections_cents,
+            (COALESCE((SELECT SUM(total_cents - paid_cents) FROM sales WHERE deleted_at IS NULL), 0) +
+             COALESCE((SELECT SUM(principal_outstanding_cents + interest_due_cents) FROM cash_assistance WHERE deleted_at IS NULL), 0))::text AS outstanding_cents,
             COALESCE((SELECT SUM(amount_cents) FROM expenses WHERE deleted_at IS NULL), 0)::text AS expenses_cents
         `),
         pool.query<{ week_idx: number; amount_cents: string }>(`
           WITH weeks AS (
             SELECT generate_series(1, 4) AS week_idx
+          ), collections AS (
+            SELECT payment_date, amount_cents FROM payments WHERE deleted_at IS NULL
+            UNION ALL
+            SELECT payment_date, amount_cents FROM cash_assistance_payments
           )
           SELECT w.week_idx,
                  COALESCE(SUM(p.amount_cents), 0)::text AS amount_cents
           FROM weeks w
-          LEFT JOIN payments p
-            ON p.deleted_at IS NULL
+          LEFT JOIN collections p
+            ON TRUE
            AND p.payment_date >= CURRENT_DATE - ((4 - w.week_idx) * 7 + 6)
            AND p.payment_date <= CURRENT_DATE - ((4 - w.week_idx) * 7)
           GROUP BY w.week_idx
@@ -103,6 +117,8 @@ dashboardRouter.get(
             SELECT 'Expense #' || LPAD(reference_no::text, 3, '0') AS name, amount_cents, created_at FROM expenses WHERE deleted_at IS NULL
             UNION ALL
             SELECT 'Cash assistance' AS name, amount_cents, created_at FROM cash_assistance WHERE deleted_at IS NULL
+            UNION ALL
+            SELECT 'Cash assistance repayment' AS name, amount_cents, created_at FROM cash_assistance_payments
           ) recent
           ORDER BY created_at DESC
           LIMIT 6
@@ -215,13 +231,16 @@ dashboardRouter.get(
       const result = await pool.query<{
         sales_cents: string;
         assistance_cents: string;
+        assistance_repayments_cents: string;
         outstanding_cents: string;
         expenses_cents: string;
       }>(
         `SELECT
            COALESCE((SELECT SUM(amount_cents) FROM payments WHERE deleted_at IS NULL AND payment_date BETWEEN $1 AND $2), 0)::text AS sales_cents,
            COALESCE((SELECT SUM(amount_cents) FROM cash_assistance WHERE deleted_at IS NULL AND (released_at AT TIME ZONE 'UTC')::date BETWEEN $1 AND $2), 0)::text AS assistance_cents,
-           COALESCE((SELECT SUM(total_cents - paid_cents) FROM sales WHERE deleted_at IS NULL AND sale_date BETWEEN $1 AND $2), 0)::text AS outstanding_cents,
+           COALESCE((SELECT SUM(amount_cents) FROM cash_assistance_payments WHERE payment_date BETWEEN $1 AND $2), 0)::text AS assistance_repayments_cents,
+           (COALESCE((SELECT SUM(total_cents - paid_cents) FROM sales WHERE deleted_at IS NULL AND sale_date BETWEEN $1 AND $2), 0) +
+            COALESCE((SELECT SUM(principal_outstanding_cents + interest_due_cents) FROM cash_assistance WHERE deleted_at IS NULL AND (released_at AT TIME ZONE 'UTC')::date BETWEEN $1 AND $2), 0))::text AS outstanding_cents,
            COALESCE((SELECT SUM(amount_cents) FROM expenses WHERE deleted_at IS NULL AND expense_date BETWEEN $1 AND $2), 0)::text AS expenses_cents`,
         [from, to],
       );
@@ -230,6 +249,7 @@ dashboardRouter.get(
       res.json({
         sales: Number(row.sales_cents) / 100,
         assistance: Number(row.assistance_cents) / 100,
+        assistanceRepayments: Number(row.assistance_repayments_cents) / 100,
         outstanding: Number(row.outstanding_cents) / 100,
         expenses: Number(row.expenses_cents) / 100,
       });
@@ -282,11 +302,18 @@ dashboardRouter.get(
 dashboardRouter.get("/notifications", async (req, res, next) => {
   try {
     const user = req.user!;
-    const readRes = await pool.query<{ notification_key: string }>(
-      `SELECT notification_key FROM notification_reads WHERE user_id = $1`,
-      [user.id],
-    );
+    const [readRes, dismissedRes] = await Promise.all([
+      pool.query<{ notification_key: string }>(
+        `SELECT notification_key FROM notification_reads WHERE user_id = $1`,
+        [user.id],
+      ),
+      pool.query<{ notification_key: string }>(
+        `SELECT notification_key FROM notification_dismissals WHERE user_id = $1`,
+        [user.id],
+      ),
+    ]);
     const readKeys = readRes.rows.map((r) => r.notification_key);
+    const dismissedKeys = new Set(dismissedRes.rows.map((r) => r.notification_key));
 
     if (user.role === "owner") {
       const [delCount, stockCount] = await Promise.all([
@@ -312,7 +339,7 @@ dashboardRouter.get("/notifications", async (req, res, next) => {
           detail: `${stockCount.rows[0].c} products need a stock review.`,
         });
       }
-      res.json({ notifications: items, readKeys });
+      res.json({ notifications: items.filter((item) => !dismissedKeys.has(item.id)), readKeys });
       return;
     }
 
@@ -339,7 +366,21 @@ dashboardRouter.get("/notifications", async (req, res, next) => {
           : "The record stays active.",
     }));
 
-    res.json({ updates, readKeys });
+    res.json({ updates: updates.filter((item) => !dismissedKeys.has(item.id)), readKeys });
+  } catch (err) {
+    next(err);
+  }
+});
+
+dashboardRouter.post("/notifications/dismiss", async (req, res, next) => {
+  try {
+    const { keys } = z.object({ keys: z.array(z.string().min(1).max(150)).min(1).max(50) }).parse(req.body);
+    await Promise.all(keys.map((key) => pool.query(
+      `INSERT INTO notification_dismissals (user_id, notification_key)
+       VALUES ($1, $2) ON CONFLICT (user_id, notification_key) DO NOTHING`,
+      [req.user!.id, key],
+    )));
+    res.json({ ok: true });
   } catch (err) {
     next(err);
   }

@@ -1,6 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { onAuthStateChanged } from "firebase/auth";
+import { firebaseAuth } from "./lib/firebase";
 import "@fontsource/inter/latin-600.css";
 import "./styles/OwnerDashboard.css";
+import "./styles/AuthLoading.css";
 import { apiFetch, type AuthUser } from "./api/client";
 import StaffDataImportPage from "./pages/staff/StaffDataImportPage";
 import StaffDeletionRequestsPage from "./pages/staff/StaffDeletionRequestsPage";
@@ -21,68 +25,210 @@ import StaffCashAssistancePage from "./pages/staff/StaffCashAssistancePage";
 import LoginPage from "./pages/LoginPage";
 import OwnerDashboardPage from "./pages/owner/OwnerDashboardPage";
 
-export default function App() {
-  const path = window.location.pathname.replace(/\/$/, "");
-  const [user, setUser] = useState<AuthUser | null | undefined>(undefined);
+type UserRole = AuthUser["role"];
+const roleHintKey = "agriledger.role-hint.v1";
 
-  useEffect(() => {
-    let active = true;
-    apiFetch<{ user: AuthUser }>("/api/auth/me")
-      .then((res) => {
-        if (active) setUser(res.user);
-      })
-      .catch(() => {
-        if (active) setUser(null);
-      });
+function readRoleHint(uid: string): UserRole | null {
+  try {
+    const value: unknown = JSON.parse(sessionStorage.getItem(roleHintKey) ?? "null");
+    if (
+      value &&
+      typeof value === "object" &&
+      "uid" in value &&
+      value.uid === uid &&
+      "role" in value &&
+      (value.role === "owner" || value.role === "staff")
+    ) {
+      return value.role;
+    }
+  } catch {
+    // Ignore a missing or malformed hint; the server remains authoritative.
+  }
+  return null;
+}
+
+function saveRoleHint(uid: string, role: UserRole) {
+  try {
+    sessionStorage.setItem(roleHintKey, JSON.stringify({ uid, role }));
+  } catch {
+    // Session storage can be unavailable in restricted browser contexts.
+  }
+}
+
+function AuthLoading() {
+  return (
+    <main className="auth-loading" role="status" aria-live="polite">
+      <p>Restoring your secure session…</p>
+    </main>
+  );
+}
+
+function ProtectedPage({
+  role: userRole,
+  role,
+  children,
+}: {
+  role: UserRole | null;
+  userRole: UserRole;
+  children: ReactNode;
+}) {
+  if (!role) return <Navigate to="/" replace />;
+  if (role !== userRole) return <Navigate to={`/${role}/dashboard`} replace />;
+  return children;
+}
+
+function AuthenticatedApp() {
+  const [role, setRole] = useState<UserRole | null | undefined>(undefined);
+  const [dataLoading, setDataLoading] = useState(false);
+  const dataLoadCount = useRef(0);
+  const loadingVisible = useRef(false);
+  const loadingShownAt = useRef(0);
+
+  useLayoutEffect(() => {
+    let showTimer: ReturnType<typeof setTimeout> | undefined;
+    let hideTimer: ReturnType<typeof setTimeout> | undefined;
+    const update = (event: Event) => {
+      const change = (event as CustomEvent<number>).detail;
+      dataLoadCount.current = Math.max(0, dataLoadCount.current + change);
+      if (dataLoadCount.current > 0) {
+        if (hideTimer) clearTimeout(hideTimer);
+        hideTimer = undefined;
+        if (!loadingVisible.current && !showTimer) {
+          showTimer = setTimeout(() => {
+            if (dataLoadCount.current > 0) {
+              loadingVisible.current = true;
+              loadingShownAt.current = Date.now();
+              setDataLoading(true);
+            }
+            showTimer = undefined;
+          }, 180);
+        }
+      } else {
+        if (showTimer) clearTimeout(showTimer);
+        showTimer = undefined;
+        if (loadingVisible.current) {
+          const remaining = Math.max(0, 1_000 - (Date.now() - loadingShownAt.current));
+          if (remaining > 0) {
+            hideTimer = setTimeout(() => {
+              if (dataLoadCount.current === 0) {
+                loadingVisible.current = false;
+                setDataLoading(false);
+              }
+              hideTimer = undefined;
+            }, remaining);
+          } else {
+            loadingVisible.current = false;
+            setDataLoading(false);
+          }
+        }
+      }
+    };
+    window.addEventListener("agriledger:data-loading", update);
     return () => {
-      active = false;
+      if (showTimer) clearTimeout(showTimer);
+      if (hideTimer) clearTimeout(hideTimer);
+      window.removeEventListener("agriledger:data-loading", update);
     };
   }, []);
 
-  if (user === undefined) {
-    return null;
-  }
-
-  if (!user) {
-    if (path !== "" && path !== "/") {
-      window.history.replaceState(null, "", "/");
+  useEffect(() => {
+    if (!firebaseAuth) {
+      setRole(null);
+      return;
     }
-    return <LoginPage onLogin={setUser} />;
-  }
 
-  if (path === "" || path === "/") {
-    window.history.replaceState(null, "", `/${user.role}/dashboard`);
-    return user.role === "owner" ? <OwnerDashboardPage /> : <StaffDashboardPage />;
-  }
+    let active = true;
+    let generation = 0;
+    const unsubscribe = onAuthStateChanged(firebaseAuth, (firebaseUser) => {
+      const currentGeneration = ++generation;
+      if (!firebaseUser) {
+        try {
+          sessionStorage.removeItem(roleHintKey);
+        } catch {
+          // Ignore storage cleanup failures.
+        }
+        setRole(null);
+        return;
+      }
 
-  if (path.startsWith("/owner") && user.role !== "owner") {
-    window.history.replaceState(null, "", "/staff/dashboard");
-    return <StaffDashboardPage />;
-  }
-  if (path.startsWith("/staff") && user.role !== "staff") {
-    window.history.replaceState(null, "", "/owner/dashboard");
-    return <OwnerDashboardPage />;
-  }
+      const cachedRole = readRoleHint(firebaseUser.uid);
+      setRole(cachedRole ?? undefined);
+      void apiFetch<{ user: AuthUser }>("/api/auth/me")
+        .then((result) => {
+          if (active && currentGeneration === generation) {
+            saveRoleHint(firebaseUser.uid, result.user.role);
+            setRole(result.user.role);
+          }
+        })
+        .catch(() => {
+          if (active && currentGeneration === generation) {
+            try {
+              sessionStorage.removeItem(roleHintKey);
+            } catch {
+              // Ignore storage cleanup failures.
+            }
+            setRole(null);
+          }
+        });
+    });
 
-  if (path === "/staff/data-import") return <StaffDataImportPage />;
-  if (path === "/staff/deletion-requests") return <StaffDeletionRequestsPage />;
-  if (path === "/staff/dashboard") return <StaffDashboardPage />;
-  if (path === "/owner/stock-alerts") return <OwnerStockAlertsPage />;
-  if (path === "/owner/deletion-approvals")
-    return <OwnerDeletionApprovalsPage />;
-  if (path === "/owner/audit-logs") return <OwnerAuditLogsPage />;
-  if (path === "/owner/staff") return <OwnerStaffManagementPage />;
-  if (path === "/staff/expenses") return <BusinessExpensesPage role="staff" />;
-  if (path === "/owner/expenses") return <BusinessExpensesPage />;
-  if (path === "/owner/reports") return <OwnerFinancialReportsPage />;
-  if (path === "/owner/transactions") return <OwnerTransactionsPage />;
-  if (path === "/owner/inventory") return <OwnerInventoryPage />;
-  if (path === "/owner/farmers") return <FarmerRecordsPage role="owner" />;
-  if (path === "/staff/cash-assistance") return <StaffCashAssistancePage />;
-  if (path === "/staff/payments") return <StaffPaymentsPage />;
-  if (path === "/staff/sales") return <StaffSalesPage />;
-  if (path === "/staff/inventory") return <StaffInventoryPage />;
-  if (path === "/staff/farmers") return <FarmerRecordsPage role="staff" />;
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
 
-  return user.role === "owner" ? <OwnerDashboardPage /> : <StaffDashboardPage />;
+  if (role === undefined) return <AuthLoading />;
+
+  const acceptLogin = (user: AuthUser) => {
+    setRole(user.role);
+    if (firebaseAuth?.currentUser) {
+      saveRoleHint(firebaseAuth.currentUser.uid, user.role);
+    }
+  };
+
+  return (
+    <>
+    {dataLoading && (
+      <div className="app-data-loading" role="status" aria-live="polite">
+        <span className="app-data-loading-spinner" aria-hidden="true" />
+        <span>Loading your records…</span>
+      </div>
+    )}
+    <Routes>
+      <Route
+        path="/"
+        element={role ? <Navigate to={`/${role}/dashboard`} replace /> : <LoginPage onLogin={acceptLogin} />}
+      />
+      <Route path="/owner/dashboard" element={<ProtectedPage role={role} userRole="owner"><OwnerDashboardPage /></ProtectedPage>} />
+      <Route path="/owner/farmers" element={<ProtectedPage role={role} userRole="owner"><FarmerRecordsPage role="owner" /></ProtectedPage>} />
+      <Route path="/owner/inventory" element={<ProtectedPage role={role} userRole="owner"><OwnerInventoryPage /></ProtectedPage>} />
+      <Route path="/owner/transactions" element={<ProtectedPage role={role} userRole="owner"><OwnerTransactionsPage /></ProtectedPage>} />
+      <Route path="/owner/stock-alerts" element={<ProtectedPage role={role} userRole="owner"><OwnerStockAlertsPage /></ProtectedPage>} />
+      <Route path="/owner/reports" element={<ProtectedPage role={role} userRole="owner"><OwnerFinancialReportsPage /></ProtectedPage>} />
+      <Route path="/owner/expenses" element={<ProtectedPage role={role} userRole="owner"><BusinessExpensesPage /></ProtectedPage>} />
+      <Route path="/owner/staff" element={<ProtectedPage role={role} userRole="owner"><OwnerStaffManagementPage /></ProtectedPage>} />
+      <Route path="/owner/deletion-approvals" element={<ProtectedPage role={role} userRole="owner"><OwnerDeletionApprovalsPage /></ProtectedPage>} />
+      <Route path="/owner/audit-logs" element={<ProtectedPage role={role} userRole="owner"><OwnerAuditLogsPage /></ProtectedPage>} />
+      <Route path="/staff/dashboard" element={<ProtectedPage role={role} userRole="staff"><StaffDashboardPage /></ProtectedPage>} />
+      <Route path="/staff/farmers" element={<ProtectedPage role={role} userRole="staff"><FarmerRecordsPage role="staff" /></ProtectedPage>} />
+      <Route path="/staff/inventory" element={<ProtectedPage role={role} userRole="staff"><StaffInventoryPage /></ProtectedPage>} />
+      <Route path="/staff/sales" element={<ProtectedPage role={role} userRole="staff"><StaffSalesPage /></ProtectedPage>} />
+      <Route path="/staff/payments" element={<ProtectedPage role={role} userRole="staff"><StaffPaymentsPage /></ProtectedPage>} />
+      <Route path="/staff/cash-assistance" element={<ProtectedPage role={role} userRole="staff"><StaffCashAssistancePage /></ProtectedPage>} />
+      <Route path="/staff/expenses" element={<ProtectedPage role={role} userRole="staff"><BusinessExpensesPage role="staff" /></ProtectedPage>} />
+      <Route path="/staff/deletion-requests" element={<ProtectedPage role={role} userRole="staff"><StaffDeletionRequestsPage /></ProtectedPage>} />
+      <Route path="/staff/data-import" element={<ProtectedPage role={role} userRole="staff"><StaffDataImportPage /></ProtectedPage>} />
+      <Route path="*" element={<Navigate to={role ? `/${role}/dashboard` : "/"} replace />} />
+    </Routes>
+    </>
+  );
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <AuthenticatedApp />
+    </BrowserRouter>
+  );
 }

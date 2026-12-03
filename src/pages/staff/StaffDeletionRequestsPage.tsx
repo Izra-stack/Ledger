@@ -35,7 +35,7 @@ function RequestFlow({
 }: {
   existingRecords: Set<string>;
   close: () => void;
-  saved: (record: string) => void;
+  saved: (record: string, reason: string) => void;
 }) {
   const [choices, setChoices] = useState<Record<RecordType, Choice[]>>({
     "POS sale": [],
@@ -49,42 +49,29 @@ function RequestFlow({
   const [query, setQuery] = useState("");
   const [stage, setStage] = useState<"entry" | "pick" | "review">("entry");
   const [error, setError] = useState("");
+  const [recordsLoading, setRecordsLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    Promise.all([
-      apiFetch<{ transactions: { id: string; label: string; farmer: string; amount: number }[] }>("/api/transactions"),
-      apiFetch<{ payments: { uuid: string; id: number; reference: number; cents: number }[] }>("/api/payments"),
-      apiFetch<{ expenses: { id: string; reference: string; description: string; amount: number }[] }>("/api/expenses"),
-    ])
-      .then(([txRes, payRes, expRes]) => {
-        if (!active) return;
-        setChoices({
-          "POS sale": txRes.transactions.map((s) => ({
-            entityType: "sale",
-            entityId: s.id,
-            label: s.label,
-            detail: `${s.farmer} · ${pesos(s.amount)}`,
-          })),
-          Payment: payRes.payments.map((p) => ({
-            entityType: "payment",
-            entityId: p.uuid,
-            label: `Payment #${p.id}`,
-            detail: `Sale #${p.reference} · ${pesos(p.cents / 100)}`,
-          })),
-          "Business expense": expRes.expenses.map((e) => ({
-            entityType: "expense",
-            entityId: e.id,
-            label: `Expense #${e.reference}`,
-            detail: `${e.description} · ${pesos(e.amount)}`,
-          })),
-        });
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
+  async function loadChoices(nextType: RecordType) {
+    setRecordsLoading(true);
+    setError("");
+    try {
+      if (nextType === "POS sale") {
+        const result = await apiFetch<{ transactions: { id: string; label: string; farmer: string; amount: number }[] }>("/api/transactions");
+        setChoices((current) => ({ ...current, "POS sale": result.transactions.map((s) => ({ entityType: "sale", entityId: s.id, label: s.label, detail: `${s.farmer} · ${pesos(s.amount)}` })) }));
+      } else if (nextType === "Payment") {
+        const result = await apiFetch<{ payments: { uuid: string; id: number; reference: number; cents: number }[] }>("/api/payments");
+        setChoices((current) => ({ ...current, Payment: result.payments.map((p) => ({ entityType: "payment", entityId: p.uuid, label: `Payment #${p.id}`, detail: `Sale #${p.reference} · ${pesos(p.cents / 100)}` })) }));
+      } else {
+        const result = await apiFetch<{ expenses: { id: string; reference: string; description: string; amount: number }[] }>("/api/expenses");
+        setChoices((current) => ({ ...current, "Business expense": result.expenses.map((e) => ({ entityType: "expense", entityId: e.id, label: `Expense #${e.reference}`, detail: `${e.description} · ${pesos(e.amount)}` })) }));
+      }
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not load records.");
+    } finally {
+      setRecordsLoading(false);
+    }
+  }
 
   const selected = choices[type].find((item) => item.entityId === recordId);
   const label = selected
@@ -105,7 +92,9 @@ function RequestFlow({
         : "Select a business expense";
 
   async function submit() {
-    if (!selected) return;
+    if (!selected || submitting) return;
+    setSubmitting(true);
+    setError("");
     try {
       const res = await apiFetch<{ request: { record: string } }>(
         "/api/deletion-requests",
@@ -118,13 +107,15 @@ function RequestFlow({
           }),
         },
       );
-      saved(res.request.record);
+      saved(res.request.record, reason.trim());
     } catch (failure) {
       setError(
         failure instanceof Error
           ? failure.message
           : "Could not submit the request.",
       );
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -161,6 +152,7 @@ function RequestFlow({
             role="group"
             aria-label="Matching records"
           >
+            {recordsLoading && <p role="status">Loading records…</p>}
             {matches.map((item) => (
               <button
                 type="button"
@@ -178,8 +170,9 @@ function RequestFlow({
             ))}
           </div>
           {!matches.length && (
-            <p role="status">No records match your search.</p>
+            !recordsLoading && <p role="status">No records match your search.</p>
           )}
+          {error && <p role="alert">{error}</p>}
           <footer>
             <button type="button" onClick={() => setStage("entry")}>
               Back
@@ -219,9 +212,10 @@ function RequestFlow({
             <button
               type="button"
               className="pos-primary"
+              disabled={submitting}
               onClick={() => void submit()}
             >
-              Submit request
+              {submitting ? "Submitting…" : "Submit request"}
             </button>
           </footer>
         </>
@@ -237,8 +231,11 @@ function RequestFlow({
             <select
               value={type}
               onChange={(event) => {
-                setType(event.target.value as RecordType);
+                const nextType = event.target.value as RecordType;
+                setType(nextType);
                 setRecordId("");
+                setCandidate("");
+                setQuery("");
               }}
             >
               {recordTypes.map((option) => (
@@ -262,6 +259,7 @@ function RequestFlow({
                 setCandidate(recordId);
                 setQuery("");
                 setStage("pick");
+                void loadChoices(type);
               }}
             >
               Select record
@@ -287,6 +285,8 @@ export default function StaffDeletionRequestsPage() {
     useState<(typeof statusOptions)[number]>("All status");
   const [selection, setSelection] = useState("");
   const [open, setOpen] = useState(false);
+  const [deletingId, setDeletingId] = useState("");
+  const [deleteError, setDeleteError] = useState("");
   const details = useRef<HTMLElement>(null);
 
   async function reload(focusRecord?: string) {
@@ -320,6 +320,22 @@ export default function StaffDeletionRequestsPage() {
     setSelection(record);
     if (window.matchMedia("(max-width: 1050px)").matches)
       details.current?.focus();
+  }
+
+  async function deleteApprovedRequest(item: RequestItem) {
+    if (item.status !== "Approved" || deletingId) return;
+    if (!window.confirm(`Remove the approved request for ${item.record} from this history?`)) return;
+    setDeletingId(item.id);
+    setDeleteError("");
+    try {
+      await apiFetch(`/api/deletion-requests/${item.id}`, { method: "DELETE" });
+      setRequests((current) => current.filter((request) => request.id !== item.id));
+      if (selection === item.record) setSelection("");
+    } catch (failure) {
+      setDeleteError(failure instanceof Error ? failure.message : "Could not remove the request.");
+    } finally {
+      setDeletingId("");
+    }
   }
 
   return (
@@ -406,6 +422,7 @@ export default function StaffDeletionRequestsPage() {
           >
             <h2 id="staff-request-title">Request details</h2>
             {selected ? (
+              <>
               <dl className="transaction-breakdown">
                 <div>
                   <dt>Record</dt>
@@ -426,6 +443,15 @@ export default function StaffDeletionRequestsPage() {
                   </div>
                 )}
               </dl>
+              {selected.status === "Approved" && (
+                <div className="deletion-actions">
+                  <button type="button" className="deletion-danger" disabled={Boolean(deletingId)} onClick={() => void deleteApprovedRequest(selected)}>
+                    {deletingId === selected.id ? "Deleting…" : "Delete request"}
+                  </button>
+                </div>
+              )}
+              {deleteError && <p role="alert">{deleteError}</p>}
+              </>
             ) : (
               <p className="transaction-empty">No request selected.</p>
             )}
@@ -433,13 +459,14 @@ export default function StaffDeletionRequestsPage() {
         </div>
         {open && (
           <RequestFlow
-            existingRecords={new Set(requests.map((r) => r.record))}
+            existingRecords={new Set(requests.filter((r) => r.status !== "Rejected").map((r) => r.record))}
             close={() => setOpen(false)}
-            saved={(record) => {
+            saved={(record, reason) => {
+              setRequests((current) => [{ id: `pending-${Date.now()}`, record, reason, status: "Pending" }, ...current]);
+              setSelection(record);
               setQuery("");
               setFilter("All status");
               setOpen(false);
-              void reload(record);
             }}
           />
         )}

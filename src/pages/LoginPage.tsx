@@ -1,8 +1,11 @@
 import { useState, type FormEvent } from "react";
+import { signInWithEmailAndPassword } from "firebase/auth";
+import { useNavigate } from "react-router-dom";
 import logo from "../assets/logo/agriledger-logo.svg";
 import openIcon from "../assets/icons/open.svg";
 import hideIcon from "../assets/icons/hide.svg";
 import { apiFetch, type AuthUser } from "../api/client";
+import { firebaseAuth } from "../lib/firebase";
 import "../styles/LoginPage.css";
 
 export default function LoginPage({
@@ -10,6 +13,7 @@ export default function LoginPage({
 }: {
   onLogin?: (user: AuthUser) => void;
 }) {
+  const navigate = useNavigate();
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -22,13 +26,15 @@ export default function LoginPage({
     setBusy(true);
     setMessage("");
     try {
-      const { user } = await apiFetch<{ user: AuthUser }>("/api/auth/login", {
-        method: "POST",
-        body: JSON.stringify({ email, password }),
-      });
+      if (!firebaseAuth) {
+        throw new Error("Firebase sign-in is not configured. Contact your administrator.");
+      }
+      await signInWithEmailAndPassword(firebaseAuth, email.trim(), password);
+      const { user } = await apiFetch<{ user: AuthUser }>("/api/auth/me");
       onLogin?.(user);
-      window.location.assign(`/${user.role}/dashboard`);
+      navigate(`/${user.role}/dashboard`, { replace: true });
     } catch (err) {
+      if (firebaseAuth?.currentUser) await firebaseAuth.signOut();
       setMessage(
         err instanceof Error ? err.message : "Could not sign in. Please try again.",
       );

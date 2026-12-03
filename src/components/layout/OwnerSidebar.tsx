@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { apiFetch } from "../../api/client";
+import { signOut } from "firebase/auth";
+import { Link, useNavigate } from "react-router-dom";
+import { firebaseAuth } from "../../lib/firebase";
 import logo from "../../assets/logo/agriledger-logo.svg";
 import dashboard from "../../assets/icons/dashboard.svg";
 import farmers from "../../assets/icons/farmers.svg";
@@ -53,6 +55,7 @@ export default function OwnerSidebar({
   role?: "owner" | "staff";
   activePage?: "dashboard" | "farmers" | "inventory" | "transactions" | "reports" | "stock-alerts" | "expenses" | "staff" | "deletion-approvals" | "audit-logs" | "deletion-requests" | "sales" | "cash-assistance" | "payments" | "data-import";
 }) {
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const navigationTitle = role === "staff" ? "Staff" : "Owner";
@@ -91,26 +94,26 @@ export default function OwnerSidebar({
         className={open ? "is-open" : ""}
       >
         <h2>{navigationTitle}</h2>
-        <a
+        <Link
           className={
             activePage === "dashboard"
               ? "owner-nav-item active"
               : "owner-nav-item"
           }
-          href={`/${role}/dashboard`}
+          to={`/${role}/dashboard`}
           aria-current={activePage === "dashboard" ? "page" : undefined}
         >
           <img src={dashboard} alt="" />
           Dashboard
-        </a>
+        </Link>
         {(role === "staff" ? staffSections : sections).map((section) => (
           <div className="owner-nav-group" key={section.title}>
             <h2>{section.title}</h2>
             {section.items.map(([title, icon, page]) =>
               page ? (
-                <a
+                <Link
                   key={title}
-                  href={`/${role}/${page}`}
+                  to={`/${role}/${page}`}
                   className={
                     activePage === page
                       ? "owner-nav-item active"
@@ -120,7 +123,7 @@ export default function OwnerSidebar({
                 >
                   <img src={icon} alt="" />
                   {title}
-                </a>
+                </Link>
               ) : (
                 <span
                   key={title}
@@ -135,19 +138,20 @@ export default function OwnerSidebar({
           </div>
         ))}
         <div className="owner-signout">
-          <a
+          <Link
             className="owner-nav-item"
-            href="/"
+            to="/"
             onClick={(event) => {
               event.preventDefault();
-              void apiFetch("/api/auth/logout", { method: "POST" }).finally(() => {
-                window.location.assign("/");
-              });
+              void (async () => {
+                if (firebaseAuth) await signOut(firebaseAuth);
+                navigate("/", { replace: true });
+              })();
             }}
           >
             <img src={logout} alt="" />
             Sign out
-          </a>
+          </Link>
         </div>
       </nav>
     </aside>

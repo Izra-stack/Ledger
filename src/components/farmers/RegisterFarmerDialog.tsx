@@ -6,7 +6,7 @@ type Props = {
   farmer?: Farmer;
   farmers: Farmer[];
   onClose: () => void;
-  onSave: (fields: Registration, id?: string) => void;
+  onSave: (fields: Registration, id?: string) => Promise<void>;
   onUseExisting: (id: string) => void;
 };
 
@@ -52,6 +52,8 @@ export default function RegisterFarmerDialog({
     address: farmer?.address ?? "",
   });
   const [duplicate, setDuplicate] = useState<Farmer>();
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const title =
     step === "duplicate"
       ? "Possible duplicate farmer"
@@ -117,6 +119,20 @@ export default function RegisterFarmerDialog({
     setStep(match ? "duplicate" : "confirm");
   }
 
+  async function save() {
+    if (saving) return;
+    setSaving(true);
+    setSaveError("");
+    try {
+      await onSave(draft, farmer?.id);
+    } catch (error) {
+      setSaveError(
+        error instanceof Error ? error.message : "Could not save the farmer. Please try again.",
+      );
+      setSaving(false);
+    }
+  }
+
   return (
     <dialog
       ref={dialog}
@@ -125,13 +141,14 @@ export default function RegisterFarmerDialog({
       aria-describedby="farmer-dialog-description"
       onCancel={(event) => {
         event.preventDefault();
-        onClose();
+        if (!saving) onClose();
       }}
     >
       <button
         className="farmer-close"
         type="button"
         aria-label="Close dialog"
+        disabled={saving}
         onClick={onClose}
       >
         <img src={closeIcon} alt="" />
@@ -218,16 +235,24 @@ export default function RegisterFarmerDialog({
               </div>
             ))}
           </dl>
+          {saving && (
+            <p className="farmer-save-status" role="status" aria-live="polite">
+              {farmer ? "Saving farmer changes…" : "Creating farmer…"}
+            </p>
+          )}
+          {saveError && <p className="farmer-save-error" role="alert">{saveError}</p>}
           <footer>
-            <button type="button" onClick={() => setStep("form")}>
+            <button type="button" disabled={saving} onClick={() => setStep("form")}>
               Back
             </button>
             <button
               type="button"
               className="farmer-dialog-primary"
-              onClick={() => onSave(draft, farmer?.id)}
+              disabled={saving}
+              aria-busy={saving}
+              onClick={() => void save()}
             >
-              {farmer ? "Save changes" : "Create farmer"}
+              {saving ? (farmer ? "Saving…" : "Creating…") : (farmer ? "Save changes" : "Create farmer")}
             </button>
           </footer>
         </>

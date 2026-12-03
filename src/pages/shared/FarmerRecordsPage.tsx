@@ -55,19 +55,25 @@ export default function FarmerRecordsPage({
   role: "owner" | "staff";
 }) {
   const [farmers, setFarmers] = useState<Farmer[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState("");
   const [dialog, setDialog] = useState<"register" | Farmer | null>(null);
   const profile = useRef<HTMLElement>(null);
 
   async function reloadFarmers(focusId?: string) {
+    setIsLoading(true);
+    setLoadError(false);
     try {
       const res = await apiFetch<{ farmers: Farmer[] }>("/api/farmers");
       setFarmers(res.farmers);
       if (focusId) setSelectedId(focusId);
       else if (res.farmers[0] && !selectedId) setSelectedId(res.farmers[0].id);
     } catch {
-      /* Keep current view on transient fetch failure. */
+      setLoadError(true);
+    } finally {
+      setIsLoading(false);
     }
   }
 
@@ -157,7 +163,7 @@ export default function FarmerRecordsPage({
                   </tr>
                 </thead>
                 <tbody>
-                  {results.map((farmer) => (
+                  {!isLoading && !loadError && results.map((farmer) => (
                     <tr key={farmer.id} onClick={() => selectFarmer(farmer.id)}>
                       <th scope="row">{farmer.name}</th>
                       <td>{farmer.contact}</td>
@@ -181,13 +187,26 @@ export default function FarmerRecordsPage({
                 </tbody>
               </table>
             </div>
-            {!results.length && (
-              <p className="farmer-empty">No farmers match your search.</p>
+            {loadError && !isLoading && (
+              <p className="farmer-empty" role="alert">
+                Couldn’t load farmer records.{" "}
+                <button type="button" onClick={() => void reloadFarmers()}>
+                  Try again
+                </button>
+              </p>
             )}
-            <p role="status" className="farmer-count">
-              {results.length} farmer{" "}
-              {results.length === 1 ? "record" : "records"}
-            </p>
+            {!isLoading && !loadError && !results.length && (
+              <p className="farmer-empty">
+                {farmers.length === 0
+                  ? "No farmers found."
+                  : "No farmers match your search."}
+              </p>
+            )}
+            {!isLoading && (
+              <p role="status" className="farmer-count">
+                {`${results.length} farmer ${results.length === 1 ? "record" : "records"}`}
+              </p>
+            )}
           </section>
           <aside
             id="selected-farmer"
@@ -211,7 +230,7 @@ export default function FarmerRecordsPage({
             farmer={dialog === "register" ? undefined : dialog}
             farmers={farmers}
             onClose={() => setDialog(null)}
-            onSave={(fields, id) => void saveFarmer(fields, id)}
+            onSave={saveFarmer}
             onUseExisting={showFarmer}
           />
         )}

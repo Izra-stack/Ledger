@@ -12,6 +12,7 @@ type Account = {
   name: string;
   email: string;
   status: "Active" | "Inactive";
+  setupRequired?: boolean;
 };
 type Step =
   | "create"
@@ -51,7 +52,7 @@ function StaffDialog({
   const [step, setStep] = useState(initial);
   const [name, setName] = useState(account?.name ?? "");
   const [email, setEmail] = useState(account?.email ?? "");
-  const [inviteToken, setInviteToken] = useState("");
+  const [setupLink, setSetupLink] = useState("");
   const [message, setMessage] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -106,14 +107,14 @@ function StaffDialog({
 
   async function createAccount() {
     try {
-      const res = await apiFetch<{ account: Account; inviteToken: string }>(
+      const res = await apiFetch<{ account: Account; setupLink: string }>(
         "/api/staff",
         {
           method: "POST",
           body: JSON.stringify({ name, email }),
         },
       );
-      setInviteToken(res.inviteToken);
+      setSetupLink(res.setupLink);
       await reload(res.account.id);
       setStep("created");
     } catch (err) {
@@ -157,11 +158,9 @@ function StaffDialog({
   }
 
   async function copySetupLink() {
-    if (!inviteToken) return;
-    const url = new URL(window.location.origin);
-    url.searchParams.set("invite", inviteToken);
+    if (!setupLink) return;
     try {
-      await navigator.clipboard.writeText(url.href);
+      await navigator.clipboard.writeText(setupLink);
       setMessage("Setup link copied.");
     } catch {
       setMessage("Could not copy the setup link.");
@@ -267,6 +266,12 @@ function StaffDialog({
               </div>
             ))}
           </dl>
+          {step === "created" && setupLink && (
+            <label className="staff-setup-link">
+              One-time setup link
+              <input readOnly value={setupLink} onFocus={(event) => event.currentTarget.select()} />
+            </label>
+          )}
           {message && <p role="status">{message}</p>}
           <footer>
             <button
@@ -316,6 +321,8 @@ export default function OwnerStaffManagementPage() {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<StaffStatusFilter>("All status");
   const [selection, setSelection] = useState("");
+  const [setupLinks, setSetupLinks] = useState<Record<string, string>>({});
+  const [setupMessage, setSetupMessage] = useState("");
   const [action, setAction] = useState<{ step: Step; account?: Account }>();
   const details = useRef<HTMLElement>(null);
 
@@ -354,6 +361,17 @@ export default function OwnerStaffManagementPage() {
     setSelection(id);
     if (window.matchMedia("(max-width: 1050px)").matches)
       details.current?.focus();
+  }
+
+  async function createSetupLink(account: Account) {
+    setSetupMessage("");
+    try {
+      const res = await apiFetch<{ setupLink: string }>(`/api/staff/${account.id}/setup-link`, { method: "POST" });
+      setSetupLinks((links) => ({ ...links, [account.id]: res.setupLink }));
+      setSetupMessage("Setup link created. Share it privately with this Staff member.");
+    } catch (err) {
+      setSetupMessage(err instanceof Error ? err.message : "Could not create a setup link.");
+    }
   }
 
   return (
@@ -449,6 +467,7 @@ export default function OwnerStaffManagementPage() {
               <>
                 <h3>{selected.name}</h3>
                 <p className="transaction-meta">{selected.email}</p>
+                {selected.setupRequired && <p className="transaction-meta">Firebase setup is still needed for this account.</p>}
                 <dl className="transaction-breakdown">
                   <div>
                     <dt>Role</dt>
@@ -468,6 +487,11 @@ export default function OwnerStaffManagementPage() {
                   </div>
                 </dl>
                 <div className="staff-actions">
+                  {selected.setupRequired && selected.status === "Active" && (
+                    <button type="button" className="staff-outline" onClick={() => void createSetupLink(selected)}>
+                      Create setup link
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="staff-outline"
@@ -501,6 +525,13 @@ export default function OwnerStaffManagementPage() {
                       : "Deactivate"}
                   </button>
                 </div>
+                {setupLinks[selected.id] && (
+                  <div className="staff-setup-link">
+                    <label htmlFor="staff-setup-link">One-time setup link</label>
+                    <input id="staff-setup-link" readOnly value={setupLinks[selected.id]} onFocus={(event) => event.currentTarget.select()} />
+                  </div>
+                )}
+                {setupMessage && <p role="status" className="transaction-meta">{setupMessage}</p>}
               </>
             ) : (
               <p className="transaction-empty">No account selected.</p>

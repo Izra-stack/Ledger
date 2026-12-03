@@ -11,6 +11,7 @@ export default function OwnerNotifications() {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [readIds, setReadIds] = useState<string[]>([]);
+  const [error, setError] = useState("");
   const wrapper = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
 
@@ -40,6 +41,20 @@ export default function OwnerNotifications() {
       method: "POST",
       body: JSON.stringify({ keys }),
     }).catch(() => {});
+  }
+
+  async function dismiss(item: NotificationItem) {
+    setError("");
+    setItems((current) => current.filter((entry) => entry.id !== item.id));
+    try {
+      await apiFetch("/api/notifications/dismiss", {
+        method: "POST",
+        body: JSON.stringify({ keys: [item.id] }),
+      });
+    } catch (failure) {
+      setItems((current) => [item, ...current]);
+      setError(failure instanceof Error ? failure.message : "Could not delete notification.");
+    }
   }
 
   useEffect(() => {
@@ -93,20 +108,26 @@ export default function OwnerNotifications() {
         <ul>
           {items.map((item) => (
             <li key={item.id}>
-              <strong>{item.title}</strong>
-              <p>{item.detail}</p>
-              {!readIds.includes(item.id) && (
-                <button
-                  type="button"
-                  aria-label={`Mark ${item.title} as read`}
-                  onClick={() => markRead([item.id])}
-                >
-                  Mark as read
-                </button>
-              )}
+              <div className="owner-notification-copy">
+                <strong>{item.title}</strong>
+                <p>{item.detail}</p>
+                {!readIds.includes(item.id) && (
+                  <button
+                    type="button"
+                    aria-label={`Mark ${item.title} as read`}
+                    onClick={() => markRead([item.id])}
+                  >
+                    Mark as read
+                  </button>
+                )}
+              </div>
+              <button type="button" aria-label={`Delete ${item.title} notification`} onClick={() => void dismiss(item)}>
+                Delete
+              </button>
             </li>
           ))}
         </ul>
+        {error && <p role="alert">{error}</p>}
         {items.length === 0 && <p>No notifications.</p>}
       </section>
     </div>

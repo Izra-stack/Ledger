@@ -10,6 +10,7 @@ type Range = typeof initialReportRange;
 type ReportSummary = {
   sales: number;
   assistance: number;
+  assistanceRepayments: number;
   outstanding: number;
   expenses: number;
 };
@@ -109,6 +110,7 @@ export default function OwnerFinancialReportsPage() {
   const [report, setReport] = useState<ReportSummary>({
     sales: 0,
     assistance: 0,
+    assistanceRepayments: 0,
     outstanding: 0,
     expenses: 0,
   });
@@ -127,7 +129,7 @@ export default function OwnerFinancialReportsPage() {
   }, [range]);
 
   const cards = [
-    { label: "Collections", amount: report.sales + report.assistance },
+    { label: "Collections", amount: report.sales + report.assistanceRepayments },
     { label: "Outstanding balances", amount: report.outstanding },
     { label: "Expenses", amount: report.expenses },
   ];
@@ -174,6 +176,10 @@ export default function OwnerFinancialReportsPage() {
               <tr>
                 <th scope="row">Cash assistance</th>
                 <td>{pesos(report.assistance)}</td>
+              </tr>
+              <tr>
+                <th scope="row">Cash assistance repayments</th>
+                <td>{pesos(report.assistanceRepayments)}</td>
               </tr>
             </tbody>
           </table>

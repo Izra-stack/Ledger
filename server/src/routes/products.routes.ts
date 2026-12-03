@@ -22,7 +22,7 @@ const productSchema = z.object({
 
 const movementSchema = z.object({
   action: z.enum(["in", "out", "adjust"]),
-  quantity: z.number().int().nonnegative(),
+  quantity: z.number().int().nonnegative().max(2_147_483_647),
   reason: z.string().trim().min(1, "Reason is required.").max(300),
 });
 
@@ -267,6 +267,10 @@ productsRouter.post("/:id/movements", requireRole("staff"), async (req, res, nex
           : data.action === "out"
             ? product.on_hand - data.quantity
             : data.quantity;
+
+      if (after > 2_147_483_647) {
+        throw new AppError(400, "Stock quantity exceeds the supported inventory limit.");
+      }
 
       if (after < 0) {
         throw new AppError(400, "Insufficient stock for stock out.");
