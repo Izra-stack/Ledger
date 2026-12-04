@@ -70,19 +70,19 @@ export function errorHandler(
     return;
   }
   if (knownErr?.code === "23503") {
-    res.status(400).json({ success: false, message: "A referenced record does not exist.", code: "INVALID REFERENCE" });
+    res.status(400).json({ success: false, message: "A referenced record does not exist.", code: "INVALID_REFERENCE" });
     return;
   }
   if (knownErr?.code === "23514") {
-    res.status(422).json({ success: false, message: "Input violates a data constraint.", code: "CONSTRAINT VIOLATION" });
+    res.status(422).json({ success: false, message: "Input violates a data constraint.", code: "CONSTRAINT_VIOLATION" });
     return;
   }
   if (knownErr?.name === "MulterError") {
-    const tooLarge = knownErr.code === "LIMIT FILE SIZE";
+    const tooLarge = knownErr.code === "LIMIT_FILE_SIZE";
     res.status(tooLarge ? 413 : 400).json({
       success: false,
       message: tooLarge ? "The uploaded file is too large." : "The uploaded file could not be processed.",
-      code: tooLarge ? "PAYLOAD TOO LARGE" : "INVALID UPLOAD",
+      code: tooLarge ? "PAYLOAD_TOO_LARGE" : "INVALID_UPLOAD",
     });
     return;
   }

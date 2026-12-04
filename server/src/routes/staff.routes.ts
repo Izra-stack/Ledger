@@ -22,7 +22,7 @@ const statusSchema = z.object({
 function mapFirebaseConflict(err: unknown): never {
   const code = (err as { code?: string } | null)?.code;
   if (code === "auth/email-already-exists") {
-    throw new AppError(409, "A Firebase account already uses this email.", "EMAIL_IN_USE");
+    throw new AppError(409, "A Staff account already uses this email.", "EMAIL_IN_USE");
   }
   throw err;
 }
@@ -66,7 +66,7 @@ staffRouter.post("/:id/setup-link", async (req, res, next) => {
     const account = result.rows[0];
     if (!account) throw new AppError(404, "Staff account not found.");
     if (account.status !== "active") throw new AppError(409, "Reactivate this Staff account before creating its setup link.");
-    if (account.firebase_uid) throw new AppError(409, "This Staff account is already linked to Firebase.");
+    if (account.firebase_uid) throw new AppError(409, "This Staff account is already registered.");
 
     let authUser: Awaited<ReturnType<typeof firebaseAuth.createUser>>;
     try {

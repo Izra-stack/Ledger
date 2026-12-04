@@ -12,7 +12,8 @@ function codeForStatus(status: number): string {
     case 404: return "NOT_FOUND";
     case 409: return "CONFLICT";
     case 413: return "PAYLOAD_TOO_LARGE";
-    case 429: return "RATE LIMITED";
+    case 422: return "VALIDATION_ERROR";
+    case 429: return "RATE_LIMITED";
     default: return status >= 500 ? "INTERNAL_SERVER_ERROR" : `HTTP_${status}`;
   }
 }
