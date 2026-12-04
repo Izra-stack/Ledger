@@ -10,8 +10,7 @@ AgriLedger is a React farm management application backed by an Express API, Post
 - Data: PostgreSQL via `pg`; ordered SQL migrations live in `server/src/db/migrations`.
 - Deployment: static frontend and API are separate services. The frontend calls the API using `VITE_API_URL`.
 
-
-=======
+## Features 
 - Owner Dashboard
 - Staff Dashboard
 - Farmer Management
