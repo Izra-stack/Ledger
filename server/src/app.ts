@@ -1,8 +1,11 @@
 import express from "express";
 import cors from "cors";
-import helmet from "helmet";
+import * as helmetNs from "helmet";
 import { pinoHttp } from "pino-http";
-import rateLimit from "express-rate-limit";
+import * as rateLimitNs from "express-rate-limit";
+
+const helmet = helmetNs.default;
+const rateLimit = rateLimitNs.default;
 import { env } from "./config/env.js";
 import { logger } from "./config/logger.js";
 import { pool } from "./db/pool.js";

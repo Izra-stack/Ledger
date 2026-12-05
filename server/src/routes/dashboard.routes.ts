@@ -1,8 +1,10 @@
 import { Router } from "express";
-import rateLimit from "express-rate-limit";
+import * as rateLimitNs from "express-rate-limit";
 import { z } from "zod";
 import { pool } from "../db/pool.js";
 import { authenticate, requireRole } from "../middleware/auth.js";
+
+const rateLimit = rateLimitNs.default;
 
 export const dashboardRouter = Router();
 dashboardRouter.use(authenticate);
