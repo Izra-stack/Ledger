@@ -1,10 +1,12 @@
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import * as rateLimitNs from "express-rate-limit";
+import type { Options as RateLimitOptions } from "express-rate-limit";
 import { z } from "zod";
 import { pool } from "../db/pool.js";
 import { authenticate, requireRole } from "../middleware/auth.js";
+import { unwrapDefault } from "../config/interop.js";
 
-const rateLimit = rateLimitNs.default;
+const rateLimit = unwrapDefault<(options?: Partial<RateLimitOptions>) => RequestHandler>(rateLimitNs);
 
 export const dashboardRouter = Router();
 dashboardRouter.use(authenticate);

@@ -1,11 +1,14 @@
-import express from "express";
+import express, { type RequestHandler } from "express";
 import cors from "cors";
 import * as helmetNs from "helmet";
+import type { HelmetOptions } from "helmet";
 import { pinoHttp } from "pino-http";
 import * as rateLimitNs from "express-rate-limit";
+import type { Options as RateLimitOptions } from "express-rate-limit";
+import { unwrapDefault } from "./config/interop.js";
 
-const helmet = helmetNs.default;
-const rateLimit = rateLimitNs.default;
+const helmet = unwrapDefault<(options?: Readonly<HelmetOptions>) => RequestHandler>(helmetNs);
+const rateLimit = unwrapDefault<(options?: Partial<RateLimitOptions>) => RequestHandler>(rateLimitNs);
 import { env } from "./config/env.js";
 import { logger } from "./config/logger.js";
 import { pool } from "./db/pool.js";
