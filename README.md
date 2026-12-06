@@ -1,6 +1,8 @@
 # AgriLedger
 
-AgriLedger is a React farm management application backed by an Express API, PostgreSQL, and Firebase Authentication. It supports farmers, products and stock, sales, payments, expenses, cash assistance, staff, imports, deletion requests, dashboards, and reports.
+AgriLedger is a smart farm financial tracking system designed to help manage agricultural financing, monitor farmer transactions, track farm input distributions, record payments, and generate financial reports. 
+It provides a centralized and organized platform for efficient, accurate, and transparent financial management of agricultural operations.
+
 
 
 ## Features 
