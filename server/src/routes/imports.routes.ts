@@ -31,7 +31,7 @@ const headerKey = (v: Cell) =>
 const csvHeaders: Record<ImportType, readonly string[]> = {
   "Farmer records": ["name", "contact", "address"],
   "Product records": ["name", "code", "unit", "onhand", "threshold", "unitprice"],
-  "Transaction records": ["farmer", "total", "paid"],
+  "Transaction records": ["farmer", "total"],
 };
 
 async function parseUploadedFile(file: Express.Multer.File): Promise<Cell[][]> {
@@ -62,13 +62,20 @@ async function validateSheet(type: ImportType, sheet: Cell[][]) {
   const headers = sheet[0]?.map(headerKey) ?? [];
   const aliases: Record<string, string> = {
     fullname: "name",
-    farmername: "name",
+    farmername: type === "Transaction records" ? "farmer" : "name",
     productname: "name",
     contactnumber: "contact",
     phonenumber: "contact",
     productcode: "code",
     lowstockthreshold: "threshold",
     expirydate: "expiry",
+    totalamountphp: "total",
+    totalamount: "total",
+    amount: "total",
+    paidamount: "paid",
+    transactiondate: "date",
+    transactiontype: "type",
+    productdescription: "description",
   };
   const columns = headers.map((h) => aliases[h] ?? h);
   if (csvHeaders[type].some((h) => columns.filter((v) => v === h).length !== 1)) {
@@ -122,23 +129,48 @@ async function validateSheet(type: ImportType, sheet: Cell[][]) {
   }
 
   if (type === "Transaction records") {
-    const existingFarmers = await pool.query<{ id: string; normalized_name: string }>(
-      `SELECT id, normalized_name FROM farmers WHERE deleted_at IS NULL`,
-    );
+    const [existingFarmers, existingSales, existingCash] = await Promise.all([
+      pool.query<{ id: string; normalized_name: string }>(
+        `SELECT id, normalized_name FROM farmers WHERE deleted_at IS NULL`,
+      ),
+      pool.query<{ farmer_id: string; sale_date: string; total_cents: string }>(
+        `SELECT farmer_id, sale_date::text AS sale_date, total_cents::text AS total_cents FROM sales WHERE deleted_at IS NULL`,
+      ),
+      pool.query<{ farmer_id: string; release_date: string; amount_cents: string }>(
+        `SELECT farmer_id, released_at::date::text AS release_date, amount_cents::text AS amount_cents FROM cash_assistance WHERE deleted_at IS NULL`,
+      ),
+    ]);
     const farmerMap = new Map(existingFarmers.rows.map((r) => [r.normalized_name, r.id]));
+    const seenKeys = new Set<string>([
+      ...existingSales.rows.map((r) => `sale:${r.farmer_id}:${r.sale_date}:${r.total_cents}`),
+      ...existingCash.rows.map((r) => `cash_assistance:${r.farmer_id}:${r.release_date}:${r.amount_cents}`),
+    ]);
+
+    const parseTransactionDate = (rawCell: Cell, rawText: string): string => {
+      if (rawCell instanceof Date) return rawCell.toISOString().slice(0, 10);
+      if (typeof rawCell === "number" && Number.isFinite(rawCell) && rawCell > 20000) {
+        return new Date(Math.round((rawCell - 25569) * 86400 * 1000)).toISOString().slice(0, 10);
+      }
+      if (/^\d{5}$/.test(rawText)) {
+        return new Date(Math.round((Number(rawText) - 25569) * 86400 * 1000)).toISOString().slice(0, 10);
+      }
+      return rawText;
+    };
 
     const rows = source.map(({ cells, number }) => {
       const farmer = field(cells, "farmer");
-      const totalStr = field(cells, "total");
-      const paidStr = field(cells, "paid") || "0";
+      const totalStr = field(cells, "total").replace(/,/g, "");
+      const paidStr = (columns.includes("paid") ? field(cells, "paid") : "").replace(/,/g, "") || "0";
       const total = Number(totalStr);
       const paid = Number(paidStr);
-      const dateCell = cell(cells, "date");
-      const date =
-        dateCell instanceof Date
-          ? dateCell.toISOString().slice(0, 10)
-          : field(cells, "date");
+      const dateCell = columns.includes("date") ? cell(cells, "date") : null;
+      const dateRaw = columns.includes("date") ? field(cells, "date") : "";
+      const date = parseTransactionDate(dateCell, dateRaw);
       const dateTime = Date.parse(date);
+      const txType = columns.includes("type") ? field(cells, "type") : "";
+      const txDesc = columns.includes("description") ? field(cells, "description") : "";
+      const hint = `${txType} ${txDesc}`.toLowerCase();
+      const category = /\b(cash|assistance|loan|borrow|borrowed)\b/.test(hint) ? "cash_assistance" : "sale";
       const base = { number, name: farmer || "Unnamed transaction" };
 
       if (!farmer) return { ...base, issue: "Missing farmer" };
@@ -165,15 +197,23 @@ async function validateSheet(type: ImportType, sheet: Cell[][]) {
 
       const totalCents = Math.round(total * 100);
       const paidCents = Math.round(paid * 100);
+      const saleDate = date || new Date().toISOString().slice(0, 10);
+      const dedupeKey = `${category}:${farmerId}:${saleDate}:${totalCents}`;
+      if (seenKeys.has(dedupeKey)) {
+        return { ...base, issue: "Duplicate transaction" };
+      }
+      seenKeys.add(dedupeKey);
+
       const status = paidCents >= totalCents ? "paid" : paidCents > 0 ? "partial" : "credit";
       return {
         ...base,
         record: {
+          category,
           farmerId,
           totalCents,
           paidCents,
           status,
-          saleDate: date || new Date().toISOString().slice(0, 10),
+          saleDate,
         },
       };
     });
@@ -366,6 +406,7 @@ importsRouter.post("/commit", upload.single("file"), async (req, res, next) => {
         for (const row of validRows) {
           const rec = (row as {
             record: {
+              category: "cash_assistance" | "sale";
               farmerId: string;
               totalCents: number;
               paidCents: number;
@@ -373,18 +414,33 @@ importsRouter.post("/commit", upload.single("file"), async (req, res, next) => {
               saleDate: string;
             };
           }).record;
-          await client.query(
-            `INSERT INTO sales (farmer_id, total_cents, paid_cents, status, sale_date, created_by)
-             VALUES ($1, $2, $3, $4, $5, $6)`,
-            [
-              rec.farmerId,
-              rec.totalCents,
-              rec.paidCents,
-              rec.status,
-              rec.saleDate,
-              req.user!.id,
-            ],
-          );
+          if (rec.category === "cash_assistance") {
+            const outstandingCents = Math.max(0, rec.totalCents - rec.paidCents);
+            await client.query(
+              `INSERT INTO cash_assistance (farmer_id, amount_cents, principal_outstanding_cents, released_at, created_by)
+               VALUES ($1, $2, $3, $4::date, $5)`,
+              [
+                rec.farmerId,
+                rec.totalCents,
+                outstandingCents,
+                rec.saleDate,
+                req.user!.id,
+              ],
+            );
+          } else {
+            await client.query(
+              `INSERT INTO sales (farmer_id, total_cents, paid_cents, status, sale_date, created_by)
+               VALUES ($1, $2, $3, $4, $5, $6)`,
+              [
+                rec.farmerId,
+                rec.totalCents,
+                rec.paidCents,
+                rec.status,
+                rec.saleDate,
+                req.user!.id,
+              ],
+            );
+          }
         }
       }
 
