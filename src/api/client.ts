@@ -24,12 +24,7 @@ export async function apiFetch<T>(
   options: RequestInit = {},
 ): Promise<T> {
   const method = (options.method ?? "GET").toUpperCase();
-  const trackPageLoad = method === "GET" ||
-    (method === "POST" && (
-      path === "/api/sales" ||
-      path === "/api/payments" ||
-      /^\/api\/cash-assistance\/[^/]+\/(harvest|payments)$/.test(path)
-    ));
+  const trackPageLoad = method !== "GET" && method !== "HEAD";
   if (trackPageLoad) {
     window.dispatchEvent(new CustomEvent("agriledger:data-loading", { detail: 1 }));
   }

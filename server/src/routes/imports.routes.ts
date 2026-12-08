@@ -16,7 +16,7 @@ const upload = multer({
   limits: { fileSize: 5 * 1024 * 1024, files: 1 },
 });
 
-const importTypeSchema = z.enum(["Farmer records", "Product records"]);
+const importTypeSchema = z.enum(["Farmer records", "Product records", "Transaction records"]);
 type ImportType = z.infer<typeof importTypeSchema>;
 type Cell = string | number | boolean | Date | null;
 
@@ -31,6 +31,7 @@ const headerKey = (v: Cell) =>
 const csvHeaders: Record<ImportType, readonly string[]> = {
   "Farmer records": ["name", "contact", "address"],
   "Product records": ["name", "code", "unit", "onhand", "threshold", "unitprice"],
+  "Transaction records": ["farmer", "total", "paid"],
 };
 
 async function parseUploadedFile(file: Express.Multer.File): Promise<Cell[][]> {
@@ -115,6 +116,66 @@ async function validateSheet(type: ImportType, sheet: Cell[][]) {
       names.add(normalize(name));
       contacts.add(phoneKey(contact));
       return { ...base, record: { name, contact, address } };
+    });
+
+    return { type, rows };
+  }
+
+  if (type === "Transaction records") {
+    const existingFarmers = await pool.query<{ id: string; normalized_name: string }>(
+      `SELECT id, normalized_name FROM farmers WHERE deleted_at IS NULL`,
+    );
+    const farmerMap = new Map(existingFarmers.rows.map((r) => [r.normalized_name, r.id]));
+
+    const rows = source.map(({ cells, number }) => {
+      const farmer = field(cells, "farmer");
+      const totalStr = field(cells, "total");
+      const paidStr = field(cells, "paid") || "0";
+      const total = Number(totalStr);
+      const paid = Number(paidStr);
+      const dateCell = cell(cells, "date");
+      const date =
+        dateCell instanceof Date
+          ? dateCell.toISOString().slice(0, 10)
+          : field(cells, "date");
+      const dateTime = Date.parse(date);
+      const base = { number, name: farmer || "Unnamed transaction" };
+
+      if (!farmer) return { ...base, issue: "Missing farmer" };
+      const farmerId = farmerMap.get(normalize(farmer));
+      if (!farmerId) return { ...base, issue: "Farmer not found" };
+      if (
+        !/^\d+(\.\d{1,2})?$/.test(totalStr) ||
+        !/^\d+(\.\d{1,2})?$/.test(paidStr) ||
+        !Number.isSafeInteger(Math.round(total * 100)) ||
+        !Number.isSafeInteger(Math.round(paid * 100)) ||
+        total <= 0 ||
+        paid > total
+      ) {
+        return { ...base, issue: "Invalid total or paid amount" };
+      }
+      if (
+        date &&
+        (!/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+          !Number.isFinite(dateTime) ||
+          new Date(dateTime).toISOString().slice(0, 10) !== date)
+      ) {
+        return { ...base, issue: "Invalid date" };
+      }
+
+      const totalCents = Math.round(total * 100);
+      const paidCents = Math.round(paid * 100);
+      const status = paidCents >= totalCents ? "paid" : paidCents > 0 ? "partial" : "credit";
+      return {
+        ...base,
+        record: {
+          farmerId,
+          totalCents,
+          paidCents,
+          status,
+          saleDate: date || new Date().toISOString().slice(0, 10),
+        },
+      };
     });
 
     return { type, rows };
@@ -260,7 +321,7 @@ importsRouter.post("/commit", upload.single("file"), async (req, res, next) => {
             ],
           );
         }
-      } else {
+      } else if (batch.type === "Product records") {
         for (const row of validRows) {
           const rec = (row as {
             record: {
@@ -300,6 +361,30 @@ importsRouter.post("/commit", upload.single("file"), async (req, res, next) => {
               ],
             );
           }
+        }
+      } else {
+        for (const row of validRows) {
+          const rec = (row as {
+            record: {
+              farmerId: string;
+              totalCents: number;
+              paidCents: number;
+              status: string;
+              saleDate: string;
+            };
+          }).record;
+          await client.query(
+            `INSERT INTO sales (farmer_id, total_cents, paid_cents, status, sale_date, created_by)
+             VALUES ($1, $2, $3, $4, $5, $6)`,
+            [
+              rec.farmerId,
+              rec.totalCents,
+              rec.paidCents,
+              rec.status,
+              rec.saleDate,
+              req.user!.id,
+            ],
+          );
         }
       }
 
