@@ -16,5 +16,3 @@ It provides a centralized and organized platform for efficient, accurate, and tr
 - Financial Reports
 - User Management
 
-  
-
